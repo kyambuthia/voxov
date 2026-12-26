@@ -340,11 +340,14 @@ bool Engine::init(const EngineRuntimeOptions &options) {
   runtime_options.platform_services = nullptr;
   session_state_.gameplay_started = true;
   session_state_.menu_open = false;
+  const bool loading_preview = std::getenv("VOXOV_LOADING_PREVIEW") != nullptr;
   const bool skip_loading =
-      std::getenv("VOXOV_NO_LOADING") != nullptr ||
-      std::getenv("VOXOV_CAPTURE_ORBIT") != nullptr ||
-      std::getenv("VOXOV_CAPTURE_FLIGHT") != nullptr;
-  loading_active_ = !skip_loading;
+      !loading_preview &&
+      (std::getenv("VOXOV_NO_LOADING") != nullptr ||
+       std::getenv("VOXOV_CAPTURE_ORBIT") != nullptr ||
+       std::getenv("VOXOV_CAPTURE_FLIGHT") != nullptr);
+  loading_preview_ = loading_preview;
+  loading_active_ = loading_preview || !skip_loading;
   loading_elapsed_ = 0.0f;
   loading_duration_ = 2.6f;
   session_state_.selected_character = GuiMenu::Character::Humanoid;
@@ -705,16 +708,18 @@ void Engine::tick(double frame_dt,
   if (loading_active_) {
     // Clamp dt so a cold-start frame hitch does not skip past the animation.
     loading_elapsed_ += static_cast<float>(std::clamp(frame_dt, 0.0, 0.05));
-    const bool skip_pressed =
-        input_frame.primary.jump_pressed ||
-        input_frame.primary.menu_select_pressed ||
-        input_frame.primary.menu_toggle_pressed ||
-        input_frame.primary.ui_left_click_pressed;
-    if (skip_pressed && loading_elapsed_ > 0.25f) {
-      loading_elapsed_ = std::max(loading_elapsed_, loading_duration_ - 0.35f);
-    }
-    if (loading_elapsed_ >= loading_duration_) {
-      loading_active_ = false;
+    if (!loading_preview_) {
+      const bool skip_pressed =
+          input_frame.primary.jump_pressed ||
+          input_frame.primary.menu_select_pressed ||
+          input_frame.primary.menu_toggle_pressed ||
+          input_frame.primary.ui_left_click_pressed;
+      if (skip_pressed && loading_elapsed_ > 0.25f) {
+        loading_elapsed_ = std::max(loading_elapsed_, loading_duration_ - 0.35f);
+      }
+      if (loading_elapsed_ >= loading_duration_) {
+        loading_active_ = false;
+      }
     }
   }
 
@@ -2453,6 +2458,9 @@ float Engine::loading_alpha() const {
   if (!loading_active_) {
     return 0.0f;
   }
+  if (loading_preview_) {
+    return 1.0f;
+  }
   constexpr float kFadeOutSeconds = 0.50f;
   const float remaining = loading_duration_ - loading_elapsed_;
   if (remaining <= 0.0f) {
@@ -3665,12 +3673,12 @@ void Engine::refresh_overlay_text() {
 
   if (loading_active_) {
     const float alpha = loading_alpha();
-    // Deep atmospheric backdrop that fades out into the live voxel world.
-    ui.rect({0.0f, 0.0f, ui.width(), ui.height()},
-            glm::vec3(0.025f, 0.038f, 0.062f), 0.96f * alpha);
+    const float bg_alpha = loading_preview_ ? 1.0f : 0.96f * alpha;
+    // Deep atmospheric backdrop (solid in standalone preview mode).
+    const glm::vec3 bg_col(0.025f, 0.038f, 0.062f);
+    ui.rect({0.0f, 0.0f, ui.width(), ui.height()}, bg_col, bg_alpha);
 
-    // Subtle square guide line matching the GPU-instanced square perimeter
-    // (half_extent_y = 0.18 in NDC => half_px = 0.09 * logical_height).
+    // Wordmark centered inside the floating 3D cube square and status below.
     constexpr float kHalfExtentY = 0.18f;
     const float half_px = kHalfExtentY * 0.5f * ui.height();
     const float side_px = half_px * 2.0f;
@@ -3678,37 +3686,15 @@ void Engine::refresh_overlay_text() {
     const float cy = ui.height() * 0.5f;
     const float x0 = cx - half_px;
     const float y0 = cy - half_px;
-    const glm::vec3 track_col = ui.theme().panel_border;
-    constexpr float kLine = 1.0f;
-    ui.rect({x0, y0, side_px, kLine}, track_col, 0.45f * alpha);
-    ui.rect({x0, y0 + side_px - kLine, side_px, kLine}, track_col, 0.45f * alpha);
-    ui.rect({x0, y0, kLine, side_px}, track_col, 0.45f * alpha);
-    ui.rect({x0 + side_px - kLine, y0, kLine, side_px}, track_col, 0.45f * alpha);
 
-    // Crisp outer hairline corner ticks.
-    const float outer = half_px + 18.0f;
-    const float tick = 10.0f;
-    const glm::vec3 accent = ui.theme().accent;
-    ui.rect({cx - outer, cy - outer, tick, kLine}, accent, 0.55f * alpha);
-    ui.rect({cx - outer, cy - outer, kLine, tick}, accent, 0.55f * alpha);
-    ui.rect({cx + outer - tick, cy - outer, tick, kLine}, accent, 0.55f * alpha);
-    ui.rect({cx + outer - kLine, cy - outer, kLine, tick}, accent, 0.55f * alpha);
-    ui.rect({cx - outer, cy + outer - kLine, tick, kLine}, accent, 0.55f * alpha);
-    ui.rect({cx - outer, cy + outer - tick, kLine, tick}, accent, 0.55f * alpha);
-    ui.rect({cx + outer - tick, cy + outer - kLine, tick, kLine}, accent, 0.55f * alpha);
-    ui.rect({cx + outer - kLine, cy + outer - tick, kLine, tick}, accent, 0.55f * alpha);
-
-    // Wordmark inside the square frame and compact loading status below.
     ui.text_centered("VOXOV", {x0, y0, side_px, side_px}, 22.0f,
-                     glm::mix(glm::vec3(0.025f, 0.038f, 0.062f),
-                              ui.theme().text_primary, alpha));
+                     glm::mix(bg_col, ui.theme().text_primary, alpha));
     const int dot_count = static_cast<int>(loading_elapsed_ * 3.0f) % 4;
     const std::string label =
         std::string("LOADING") + std::string(static_cast<size_t>(dot_count), '.');
     const UiRect label_rect{cx - 120.0f, y0 + side_px + 28.0f, 240.0f, 20.0f};
     ui.text_centered(label, label_rect, 15.0f,
-                     glm::mix(glm::vec3(0.025f, 0.038f, 0.062f),
-                              ui.theme().text_muted, alpha));
+                     glm::mix(bg_col, ui.theme().text_muted, alpha));
     return;
   }
 

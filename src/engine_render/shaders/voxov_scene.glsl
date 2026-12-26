@@ -456,16 +456,17 @@ void main() {
 @program blocky_sky sky_vs sky_fs
 
 
-// GPU-instanced loading indicator: small voxel squares traveling along a
+// GPU-instanced loading indicator: 3D tumbling voxel cubes traveling along a
 // crisp hollow square perimeter. No vertex buffer is bound; each instance
-// emits a 6-vertex quad positioned by gl_InstanceIndex.
+// emits a 36-vertex cube (6 outward CCW faces) positioned by gl_InstanceIndex.
 @vs loading_vs
 layout(binding=0) uniform loading_vs_params {
     vec4 loading_params0; // x=aspect_ratio, y=time_sec, z=alpha, w=instance_count
-    vec4 loading_params1; // x=half_extent_y, y=square_half_size_y, z=speed, w=unused
+    vec4 loading_params1; // x=half_extent_y, y=cube_half_size_y, z=speed, w=unused
 };
 
 out vec2 v_uv;
+out vec3 v_normal;
 out vec4 v_color;
 
 vec2 square_perimeter(float u, float half_extent) {
@@ -480,6 +481,24 @@ vec2 square_perimeter(float u, float half_extent) {
     return vec2(-half_extent, mix(-half_extent, half_extent, t - 3.0));
 }
 
+mat3 rot_x(float a) {
+    float c = cos(a), s = sin(a);
+    return mat3(
+        1.0, 0.0, 0.0,
+        0.0, c,   s,
+        0.0, -s,  c
+    );
+}
+
+mat3 rot_y(float a) {
+    float c = cos(a), s = sin(a);
+    return mat3(
+        c,  0.0, -s,
+        0.0, 1.0, 0.0,
+        s,  0.0, c
+    );
+}
+
 void main() {
     float aspect = max(loading_params0.x, 0.01);
     float time_sec = loading_params0.y;
@@ -492,56 +511,116 @@ void main() {
 
     float idx = float(gl_InstanceIndex);
     float base_u = idx / count;
-    // Physically move every square instance clockwise along the square line.
+    // Physically move every cube instance clockwise along the square line.
     float u = fract(base_u + time_sec * speed);
     vec2 center = square_perimeter(u, half_extent);
 
     // Secondary chase wave so motion has a crisp leading head and fading tail.
     float wave_u = fract(u - time_sec * (speed * 2.4));
     float head = pow(1.0 - wave_u, 2.2);
-    float pulse = 0.72 + 0.28 * sin(time_sec * 3.8 + idx * 0.45);
+    float pulse = 0.78 + 0.22 * sin(time_sec * 3.8 + idx * 0.45);
     float corner_dist = min(min(abs(fract(u * 4.0)), abs(1.0 - fract(u * 4.0))), 1.0);
     float corner_boost = 1.0 - smoothstep(0.0, 0.14, corner_dist);
 
-    float scale = mix(0.72, 1.48, head) * mix(0.95, 1.12, corner_boost);
-    vec2 local_corners[6] = vec2[6](
-        vec2(-1.0, -1.0),
-        vec2( 1.0, -1.0),
-        vec2( 1.0,  1.0),
-        vec2(-1.0, -1.0),
-        vec2( 1.0,  1.0),
-        vec2(-1.0,  1.0)
+    float scale = mix(0.68, 1.38, head) * mix(0.95, 1.10, corner_boost);
+
+    int vid = int(gl_VertexIndex);
+    int face = vid / 6;
+    int corner_id = vid - face * 6;
+
+    vec2 q_uv[6] = vec2[6](
+        vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
+        vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)
     );
-    vec2 corner = local_corners[gl_VertexIndex];
-    vec2 pos = center + corner * (base_half * scale);
-    gl_Position = vec4(pos.x / aspect, pos.y, 0.0, 1.0);
+    v_uv = q_uv[corner_id];
 
-    v_uv = corner * 0.5 + 0.5;
+    // Unit cube faces with verified outward CCW winding (Z toward viewer).
+    vec3 local_pos = vec3(0.0);
+    vec3 local_nrm = vec3(0.0, 0.0, 1.0);
+    float s = 1.0;
+    if (face == 0) { // +Z front
+        vec3 v[6] = vec3[6](vec3(-s,-s,s), vec3(s,-s,s), vec3(s,s,s),
+                            vec3(-s,-s,s), vec3(s,s,s), vec3(-s,s,s));
+        local_pos = v[corner_id];
+        local_nrm = vec3(0.0, 0.0, 1.0);
+    } else if (face == 1) { // -Z back
+        vec3 v[6] = vec3[6](vec3(s,-s,-s), vec3(-s,-s,-s), vec3(-s,s,-s),
+                            vec3(s,-s,-s), vec3(-s,s,-s), vec3(s,s,-s));
+        local_pos = v[corner_id];
+        local_nrm = vec3(0.0, 0.0, -1.0);
+    } else if (face == 2) { // +X right
+        vec3 v[6] = vec3[6](vec3(s,-s,s), vec3(s,-s,-s), vec3(s,s,-s),
+                            vec3(s,-s,s), vec3(s,s,-s), vec3(s,s,s));
+        local_pos = v[corner_id];
+        local_nrm = vec3(1.0, 0.0, 0.0);
+    } else if (face == 3) { // -X left
+        vec3 v[6] = vec3[6](vec3(-s,-s,-s), vec3(-s,-s,s), vec3(-s,s,s),
+                            vec3(-s,-s,-s), vec3(-s,s,s), vec3(-s,s,-s));
+        local_pos = v[corner_id];
+        local_nrm = vec3(-1.0, 0.0, 0.0);
+    } else if (face == 4) { // +Y top
+        vec3 v[6] = vec3[6](vec3(-s,s,s), vec3(s,s,s), vec3(s,s,-s),
+                            vec3(-s,s,s), vec3(s,s,-s), vec3(-s,s,-s));
+        local_pos = v[corner_id];
+        local_nrm = vec3(0.0, 1.0, 0.0);
+    } else { // -Y bottom
+        vec3 v[6] = vec3[6](vec3(-s,-s,-s), vec3(s,-s,-s), vec3(s,-s,s),
+                            vec3(-s,-s,-s), vec3(s,-s,s), vec3(-s,-s,s));
+        local_pos = v[corner_id];
+        local_nrm = vec3(0.0, -1.0, 0.0);
+    }
 
-    vec3 tail_col = vec3(0.16, 0.29, 0.45);
+    // Continuous 3D tumble per cube, biased so 3 faces read clearly at all times.
+    float ax = 0.58 + sin(time_sec * 1.9 + idx * 0.55) * 0.48 + time_sec * 1.25;
+    float ay = 0.65 + time_sec * 2.1 + idx * 0.42;
+    mat3 R = rot_y(ay) * rot_x(ax);
+
+    vec3 world_p = vec3(center, 0.0) + (R * local_pos) * (base_half * scale);
+    v_normal = normalize(R * local_nrm);
+
+    // Local perspective projection so nearer faces expand naturally in 3D.
+    const float cam_z = 1.65;
+    float persp = cam_z / max(cam_z - world_p.z, 0.2);
+    vec2 screen_p = world_p.xy * persp;
+    gl_Position = vec4(screen_p.x / aspect, screen_p.y, 0.0, 1.0);
+
+    vec3 tail_col = vec3(0.18, 0.34, 0.52);
     vec3 mid_col  = vec3(0.30, 0.80, 1.00);
-    vec3 head_col = vec3(0.76, 1.00, 0.94);
-    vec3 col = mix(tail_col, mid_col, smoothstep(0.0, 0.65, head));
+    vec3 head_col = vec3(0.78, 1.00, 0.94);
+    vec3 col = mix(tail_col, mid_col, smoothstep(0.0, 0.62, head));
     col = mix(col, head_col, smoothstep(0.55, 1.0, head) * 0.85 + corner_boost * 0.22);
-    float alpha = mix(0.38, 1.0, head) * pulse * global_alpha;
+    float alpha = mix(0.45, 1.0, head) * pulse * global_alpha;
     v_color = vec4(col, alpha);
 }
 @end
 
 @fs loading_fs
 in vec2 v_uv;
+in vec3 v_normal;
 in vec4 v_color;
 out vec4 frag_color;
 
 void main() {
-    // Crisp subtle voxel bevel so each instanced square reads sharply.
+    vec3 n = normalize(v_normal);
+    vec3 key_dir = normalize(vec3(-0.45, 0.72, 0.62));
+    vec3 fill_dir = normalize(vec3(0.55, -0.35, 0.30));
+    float key_ndl = max(dot(n, key_dir), 0.0);
+    float fill_ndl = max(dot(n, fill_dir), 0.0);
+
+    // Strong 3-face value separation so every cube reads unmistakably 3D.
+    float shade = 0.34 + key_ndl * 0.76 + fill_ndl * 0.24;
+
+    // Crisp specular glint on faces tilted toward key light / viewer.
+    vec3 half_v = normalize(key_dir + vec3(0.0, 0.0, 1.0));
+    float spec = pow(max(dot(n, half_v), 0.0), 18.0) * 0.32;
+
+    // Subtle voxel edge bevel so cube silhouettes and face creases pop.
     vec2 edge_d = min(v_uv, 1.0 - v_uv);
     float min_edge = min(edge_d.x, edge_d.y);
-    float inner_hi = smoothstep(0.08, 0.22, min_edge);
-    vec3 col = v_color.rgb * mix(0.78, 1.08, inner_hi);
-    // Bright top-left pixel rim for a subtle lit-block feel.
-    float rim = step(0.84, v_uv.y) * 0.14 + step(0.16, 1.0 - v_uv.x) * 0.06;
-    col += vec3(rim * v_color.a);
+    float face_fill = smoothstep(0.05, 0.14, min_edge);
+    float bevel = mix(0.76, 1.04, face_fill);
+
+    vec3 col = v_color.rgb * shade * bevel + vec3(spec);
     frag_color = vec4(col, v_color.a);
 }
 @end

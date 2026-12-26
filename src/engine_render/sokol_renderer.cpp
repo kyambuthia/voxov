@@ -302,7 +302,8 @@ bool SokolRenderer::setup_pipelines() {
     pipelines_.loading_shader = sg_make_shader(loading_shader_desc);
     sg_pipeline_desc loading_desc{};
     loading_desc.shader = pipelines_.loading_shader;
-    loading_desc.cull_mode = SG_CULLMODE_NONE;
+    loading_desc.cull_mode = SG_CULLMODE_BACK;
+    loading_desc.face_winding = SG_FACEWINDING_CCW;
     loading_desc.depth.compare = SG_COMPAREFUNC_ALWAYS;
     loading_desc.depth.write_enabled = false;
     loading_desc.colors[0].blend.enabled = true;
@@ -1031,7 +1032,7 @@ void SokolRenderer::render_frame(const RenderFrameContext &ctx,
             const sg_range loading_vs_range = SG_RANGE(loading_params);
             sg_apply_pipeline(pipelines_.loading_squares);
             sg_apply_uniforms(0, &loading_vs_range);
-            sg_draw(0, 6, static_cast<int>(ctx.loading.instance_count));
+            sg_draw(0, 36, static_cast<int>(ctx.loading.instance_count));
             ++draw_calls;
         }
     }

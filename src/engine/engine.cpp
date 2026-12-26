@@ -2484,9 +2484,9 @@ RenderFrameContext Engine::build_render_context(double frame_dt,
   ctx.loading.active = loading_active_;
   ctx.loading.time_seconds = loading_elapsed_;
   ctx.loading.alpha = loading_alpha();
-  ctx.loading.instance_count = 36;
+  ctx.loading.instance_count = 28;
   ctx.loading.half_extent_y = 0.18f;
-  ctx.loading.square_half_size_y = 0.011f;
+  ctx.loading.square_half_size_y = 0.012f;
   ctx.loading.speed = 0.16f;
 
   // ── Atmosphere uniforms for GPU ─────────────────────────────────────

@@ -737,6 +737,8 @@ void Engine::tick(double frame_dt,
 
   apply_sky_navigation_assist(gameplay_input, frame_dt);
   touch_controls_visible_ = input_frame.touch_mode;
+  last_touch_run_active_ = input_frame.primary.sprint_held;
+  last_touch_crouch_active_ = input_frame.primary.crouch_held;
 
   PlayerControllerSystem::update_camera_rig(
       local_player, gameplay_input, input_frame.touch_mode,
@@ -3889,10 +3891,12 @@ void Engine::refresh_overlay_text() {
     ui.text_centered("MOVE", mp, 12.0f, ui.theme().text_muted);
 
     touch_pill(layout.jump, "JUMP", true);
-    touch_pill(layout.run, "RUN", false);
+    touch_pill(layout.run, "RUN",
+               last_touch_run_active_);
     touch_pill(layout.dig, "DIG", false);
     touch_pill(layout.use, "USE", false);
-    touch_pill(layout.crouch, "CROUCH", false);
+    touch_pill(layout.crouch, "CROUCH",
+               last_touch_crouch_active_);
   }
 
   if (piloting_ship_) {

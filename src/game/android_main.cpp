@@ -487,6 +487,48 @@ public:
         }
 
         eglSwapInterval(display, 1);
+        // Hide Android status & navigation bars in immersive sticky mode so
+        // touch buttons have full edge-to-edge clearance.
+        {
+            bool attached = false;
+            JNIEnv *env = attach_env(app, attached);
+            if (env && app->activity && app->activity->clazz) {
+                jclass act_cls = env->GetObjectClass(app->activity->clazz);
+                jmethodID get_window = env->GetMethodID(
+                    act_cls, "getWindow", "()Landroid/view/Window;");
+                jobject window = get_window
+                    ? env->CallObjectMethod(app->activity->clazz, get_window)
+                    : nullptr;
+                if (window) {
+                    jclass win_cls = env->GetObjectClass(window);
+                    jmethodID get_decor = env->GetMethodID(
+                        win_cls, "getDecorView", "()Landroid/view/View;");
+                    jobject decor = get_decor
+                        ? env->CallObjectMethod(window, get_decor)
+                        : nullptr;
+                    if (decor) {
+                        jclass view_cls = env->GetObjectClass(decor);
+                        jmethodID set_flags = env->GetMethodID(
+                            view_cls, "setSystemUiVisibility", "(I)V");
+                        if (set_flags) {
+                            constexpr jint kImmersiveFlags =
+                                0x00001000 | 0x00000002 | 0x00000004 |
+                                0x00000100 | 0x00000200 | 0x00000400;
+                            env->CallVoidMethod(decor, set_flags, kImmersiveFlags);
+                        }
+                        env->DeleteLocalRef(view_cls);
+                        env->DeleteLocalRef(decor);
+                    }
+                    env->DeleteLocalRef(win_cls);
+                    env->DeleteLocalRef(window);
+                }
+                env->DeleteLocalRef(act_cls);
+                if (env->ExceptionCheck()) {
+                    env->ExceptionClear();
+                }
+            }
+            detach_env(app, attached);
+        }
         update_surface();
         safe_area = query_android_safe_area(app, surface_state.surface);
         (void)safe_area;

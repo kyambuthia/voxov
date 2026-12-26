@@ -240,6 +240,8 @@ private:
   glm::vec3 third_person_pivot_{0.0f};
   float third_person_smoothed_distance_ = 4.5f;
   bool touch_controls_visible_ = false;
+  bool last_touch_run_active_ = false;
+  bool last_touch_crouch_active_ = false;
   RenderStats render_stats;
   EngineSessionState session_state_{};
   EngineRuntimeOptions runtime_options{};

@@ -49,7 +49,7 @@ void UiContext::panel(UiRect r, const glm::vec3 &accent, float border_px) {
     rect({r.x + border_px, r.y + border_px,
           std::max(0.0f, r.w - 2.0f * border_px),
           std::max(0.0f, r.h - 2.0f * border_px)},
-         theme_.panel_bg, 0.90f);
+         theme_.panel_bg, theme_.panel_alpha);
     rect({r.x + border_px, r.y + border_px,
           std::max(0.0f, r.w - 2.0f * border_px), 2.0f},
          accent, 0.95f);

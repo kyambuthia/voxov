@@ -18,22 +18,22 @@ struct UiRect {
 };
 
 struct UiTheme {
-    glm::vec3 backdrop{0.02f, 0.03f, 0.05f};
-    float backdrop_alpha = 0.56f;
-    glm::vec3 panel_bg{0.07f, 0.10f, 0.15f};
-    float panel_alpha = 0.88f;
-    glm::vec3 panel_border{0.24f, 0.36f, 0.52f};
-    float border_alpha = 0.90f;
-    glm::vec3 accent{0.30f, 0.80f, 1.00f};
-    glm::vec3 accent_alt{0.42f, 0.90f, 0.72f};
-    glm::vec3 btn_bg{0.11f, 0.15f, 0.22f};
-    glm::vec3 btn_hover{0.17f, 0.25f, 0.37f};
-    glm::vec3 btn_selected{0.15f, 0.30f, 0.44f};
-    glm::vec3 danger_bg{0.26f, 0.11f, 0.13f};
-    glm::vec3 danger_hover{0.44f, 0.15f, 0.18f};
-    glm::vec3 text_primary{0.96f, 0.98f, 1.00f};
-    glm::vec3 text_muted{0.68f, 0.77f, 0.88f};
-    glm::vec3 text_selected{1.00f, 0.96f, 0.74f};
+    glm::vec3 backdrop{0.00f, 0.00f, 0.00f};
+    float backdrop_alpha = 0.72f;
+    glm::vec3 panel_bg{0.02f, 0.02f, 0.02f};
+    float panel_alpha = 0.94f;
+    glm::vec3 panel_border{0.30f, 0.30f, 0.30f};
+    float border_alpha = 0.92f;
+    glm::vec3 accent{0.94f, 0.94f, 0.94f};
+    glm::vec3 accent_alt{0.76f, 0.76f, 0.76f};
+    glm::vec3 btn_bg{0.05f, 0.05f, 0.05f};
+    glm::vec3 btn_hover{0.14f, 0.14f, 0.14f};
+    glm::vec3 btn_selected{0.18f, 0.18f, 0.18f};
+    glm::vec3 danger_bg{0.14f, 0.04f, 0.04f};
+    glm::vec3 danger_hover{0.26f, 0.06f, 0.06f};
+    glm::vec3 text_primary{0.98f, 0.98f, 0.98f};
+    glm::vec3 text_muted{0.64f, 0.64f, 0.64f};
+    glm::vec3 text_selected{1.00f, 1.00f, 1.00f};
 };
 
 class UiContext {

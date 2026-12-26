@@ -206,7 +206,7 @@ std::string uppercase_ascii(std::string value) {
 
 void append_touch_button_hint(RenderMesh &dst, float x0, float y0, float x1,
                               float y1, const std::string &label) {
-  append_screen_rect(dst, x0, y0, x1, y1, glm::vec3(0.05f, 0.07f, 0.09f));
+  append_screen_rect(dst, x0, y0, x1, y1, glm::vec3(0.02f, 0.02f, 0.02f));
   append_screen_label(dst, label, x0 + 0.025f, y0 - 0.045f, 0.0048f);
 }
 
@@ -3622,7 +3622,7 @@ void Engine::append_ship_hud() {
         : std::to_string(static_cast<int>(value)) + "M";
   };
   append_screen_rect(scene.debug_screen, 0.40f, -0.60f, 0.96f, -0.94f,
-                     glm::vec3(0.04f, 0.07f, 0.10f));
+                     glm::vec3(0.02f, 0.02f, 0.02f));
   append_screen_label(scene.debug_screen, "SHIP  " + uppercase_ascii(here.name),
                       0.44f, -0.66f, 0.0048f, glm::vec3(1.0f, 0.86f, 0.40f));
   append_screen_label(
@@ -3800,7 +3800,7 @@ void Engine::refresh_overlay_text() {
     if (!menu.status.empty()) {
       cy += 6.0f;
       ui.rect({px + kPad, cy, panel_w - 2.0f * kPad, 26.0f},
-              glm::vec3(0.11f, 0.17f, 0.25f), 0.90f);
+              glm::vec3(0.07f, 0.07f, 0.07f), 0.94f);
       ui.text("STATUS: " + menu.status, px + kPad + 10.0f, cy + 6.0f, 13.0f,
               ui.theme().accent_alt);
       cy += 30.0f;
@@ -3820,7 +3820,7 @@ void Engine::refresh_overlay_text() {
 
   if (sky_navigation_mode_) {
     append_screen_rect(scene.debug_screen, -0.97f, 0.91f, -0.30f, 0.73f,
-                       glm::vec3(0.03f, 0.05f, 0.08f));
+                       glm::vec3(0.02f, 0.02f, 0.02f));
     append_screen_label(scene.debug_screen, "SKY NAVIGATION", -0.93f, 0.86f,
                         0.0058f, glm::vec3(0.80f, 0.95f, 1.0f));
     append_screen_label(
@@ -3911,14 +3911,14 @@ void Engine::refresh_overlay_text() {
       const float sx = slots_x + static_cast<float>(i) * (kSlot + kGap);
       const bool active = i == hotbar_slot_;
       ui.rect({sx - 2.0f, slots_y - 2.0f, kSlot + 4.0f, kSlot + 4.0f},
-              active ? ui.theme().accent : glm::vec3(0.20f, 0.27f, 0.36f),
+              active ? ui.theme().accent : glm::vec3(0.26f, 0.26f, 0.26f),
               active ? 0.98f : 0.78f);
       const glm::vec3 swatch =
           glm::pow(kBlockHotbar[i].swatch, glm::vec3(0.75f));
       ui.rect({sx, slots_y, kSlot, kSlot}, swatch, 0.96f);
       ui.text(std::to_string(i + 1), sx + 4.0f, slots_y + 3.0f, 11.0f,
-              active ? glm::vec3(1.0f, 0.98f, 0.78f)
-                     : glm::vec3(0.92f, 0.95f, 1.0f));
+              active ? glm::vec3(1.0f, 1.0f, 1.0f)
+                     : glm::vec3(0.84f, 0.84f, 0.84f));
     }
     if (player_near_ship()) {
       ui.text_centered("E  BOARD SHIP",

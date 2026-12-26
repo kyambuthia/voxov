@@ -456,14 +456,15 @@ void main() {
 @program blocky_sky sky_vs sky_fs
 
 
-// GPU-instanced loading indicator: 3D tumbling voxel cubes traveling along a
-// hollow square perimeter + tiny 3D voxel cubes spelling "VOXOV" at the center.
-// No vertex buffer is bound; each instance emits a 36-vertex cube (6 outward
-// CCW faces) positioned by gl_InstanceIndex.
+// GPU-instanced title card & loading indicator:
+//   - Instances [0 .. ring_count-1]: compact square line of tumbling 3D cubes
+//   - Instances [ring_count .. ring_count+141]: hero 2-layer extruded 3D voxel
+//     "VOXOV" wordmark (71 front ice-white/cyan + 71 back steel-blue blocks).
+// Rendered in a depth-cleared pass for exact hardware 3D occlusion.
 @vs loading_vs
 layout(binding=0) uniform loading_vs_params {
     vec4 loading_params0; // x=aspect_ratio, y=time_sec, z=alpha, w=ring_count
-    vec4 loading_params1; // x=half_extent_y, y=cube_half_size_y, z=speed, w=word_count
+    vec4 loading_params1; // x=half_extent_y, y=cube_half_size_y, z=speed, w=ring_alpha
 };
 
 out vec2 v_uv;
@@ -504,11 +505,12 @@ void main() {
     float aspect = max(loading_params0.x, 0.01);
     float time_sec = loading_params0.y;
     float global_alpha = clamp(loading_params0.z, 0.0, 1.0);
-    int ring_count = max(int(loading_params0.w + 0.5), 1);
+    int ring_count = max(int(loading_params0.w + 0.5), 0);
 
     float half_extent = loading_params1.x;
     float base_half = loading_params1.y;
     float speed = loading_params1.z;
+    float ring_alpha = clamp(loading_params1.w, 0.0, 1.0);
 
     int inst_id = int(gl_InstanceIndex);
     int vid = int(gl_VertexIndex);
@@ -559,36 +561,42 @@ void main() {
 
     vec3 world_p = vec3(0.0);
     if (inst_id < ring_count) {
-        // Outer square ring of tumbling 3D cubes.
+        // Compact square line of tumbling 3D cubes positioned beneath the logo.
+        if (ring_alpha <= 0.001) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            v_normal = vec3(0.0, 0.0, 1.0);
+            v_color = vec4(0.0);
+            return;
+        }
         float idx = float(inst_id);
-        float count = float(ring_count);
+        float count = max(float(ring_count), 1.0);
         float base_u = idx / count;
         float u = fract(base_u + time_sec * speed);
-        vec2 center = square_perimeter(u, half_extent);
+        vec2 center = square_perimeter(u, half_extent) + vec2(0.0, -0.40);
 
-        float wave_u = fract(u - time_sec * (speed * 2.4));
+        float wave_u = fract(u - time_sec * (speed * 2.2));
         float head = pow(1.0 - wave_u, 2.2);
-        float pulse = 0.78 + 0.22 * sin(time_sec * 3.8 + idx * 0.45);
+        float pulse = 0.80 + 0.20 * sin(time_sec * 3.8 + idx * 0.45);
         float corner_dist = min(min(abs(fract(u * 4.0)), abs(1.0 - fract(u * 4.0))), 1.0);
         float corner_boost = 1.0 - smoothstep(0.0, 0.14, corner_dist);
 
-        float scale = mix(0.68, 1.38, head) * mix(0.95, 1.10, corner_boost);
-        float ax = 0.58 + sin(time_sec * 1.9 + idx * 0.55) * 0.48 + time_sec * 1.25;
-        float ay = 0.65 + time_sec * 2.1 + idx * 0.42;
+        float scale = mix(0.68, 1.38, head) * mix(0.95, 1.12, corner_boost);
+        float ax = 0.58 + sin(time_sec * 2.0 + idx * 0.55) * 0.48 + time_sec * 1.35;
+        float ay = 0.65 + time_sec * 2.2 + idx * 0.42;
         mat3 R = rot_y(ay) * rot_x(ax);
 
         world_p = vec3(center, 0.0) + (R * local_pos) * (base_half * scale);
         v_normal = normalize(R * local_nrm);
 
-        vec3 tail_col = vec3(0.18, 0.34, 0.52);
+        vec3 tail_col = vec3(0.18, 0.34, 0.54);
         vec3 mid_col  = vec3(0.30, 0.80, 1.00);
         vec3 head_col = vec3(0.78, 1.00, 0.94);
         vec3 col = mix(tail_col, mid_col, smoothstep(0.0, 0.62, head));
         col = mix(col, head_col, smoothstep(0.55, 1.0, head) * 0.85 + corner_boost * 0.22);
-        float alpha = mix(0.45, 1.0, head) * pulse * global_alpha;
+        float alpha = mix(0.45, 1.0, head) * pulse * ring_alpha * global_alpha;
         v_color = vec4(col, alpha);
     } else {
-        // Center "VOXOV" wordmark built from 71 tiny lit 3D voxel cubes.
+        // Hero monumental "VOXOV" title card built from 2 layers x 71 3D voxel blocks.
         vec2 word_cells[71] = vec2[71](
         vec2(-14.0,3.0), vec2(-10.0,3.0), vec2(-14.0,2.0), vec2(-10.0,2.0), vec2(-14.0,1.0), vec2(-10.0,1.0),
         vec2(-14.0,0.0), vec2(-10.0,0.0), vec2(-14.0,-1.0), vec2(-10.0,-1.0), vec2(-13.0,-2.0), vec2(-11.0,-2.0),
@@ -603,37 +611,57 @@ void main() {
         vec2(10.0,2.0), vec2(14.0,2.0), vec2(10.0,1.0), vec2(14.0,1.0), vec2(10.0,0.0), vec2(14.0,0.0),
         vec2(10.0,-1.0), vec2(14.0,-1.0), vec2(11.0,-2.0), vec2(13.0,-2.0), vec2(12.0,-3.0)
         );
-        int wi = clamp(inst_id - ring_count, 0, 70);
+        int local_wi = inst_id - ring_count;
+        int layer = local_wi / 71;          // 0 = bright front layer, 1 = deep backing layer
+        int wi = clamp(local_wi - layer * 71, 0, 70);
         vec2 cell = word_cells[wi];
 
-        // Gentle 3D sway so every tiny voxel shows crisp lit top & side faces.
-        float step = 0.0112;
-        float vox_half = 0.0045;
-        float sway_y = sin(time_sec * 0.95) * 0.26;
-        float tilt_x = 0.28 + cos(time_sec * 0.72) * 0.08;
+        // Scale to fit comfortably across desktop, ultrawide, and narrow screens.
+        float fit = clamp(aspect / 1.55, 0.55, 1.0);
+        float step = 0.074 * fit;
+        float vox_xy = 0.0325 * fit;
+        float vox_z = 0.0340 * fit;
+
+        // Cinematic, weighty 3D sway revealing thick extruded voxel sides & tops.
+        float sway_y = sin(time_sec * 0.72) * 0.22;
+        float tilt_x = 0.22 + cos(time_sec * 0.58) * 0.05;
         mat3 R_word = rot_y(sway_y) * rot_x(tilt_x);
 
-        // Subtle left-to-right shimmer wave and depth pop across the letters.
-        float wave = 0.5 + 0.5 * sin(time_sec * 3.0 - cell.x * 0.28 + cell.y * 0.20);
-        float wave_peak = pow(wave, 3.0);
-        float z_ripple = wave_peak * 0.006;
+        // Gentle traveling light & depth ripple sweeping across the letters.
+        float wave = 0.5 + 0.5 * sin(time_sec * 2.1 - cell.x * 0.24 + cell.y * 0.16);
+        float wave_peak = pow(wave, 3.2);
+        float z_ripple = wave_peak * 0.022 * fit;
+        float layer_z = (layer == 0) ? (0.034 * fit + z_ripple) : (-0.034 * fit + z_ripple * 0.55);
 
-        vec3 cell_center = R_word * vec3(cell.x * step, cell.y * step, z_ripple);
-        vec3 vox_offset = (R_word * local_pos) * (vox_half * mix(0.95, 1.08, wave_peak));
-        world_p = cell_center + vox_offset;
+        vec3 cell_pos = vec3(cell.x * step, cell.y * step, layer_z);
+        vec3 block_dims = vec3(vox_xy, vox_xy, vox_z) * mix(0.98, 1.03, wave_peak);
+        vec3 vox_offset = local_pos * block_dims;
+
+        world_p = R_word * (cell_pos + vox_offset) + vec3(0.0, 0.16, 0.0);
         v_normal = normalize(R_word * local_nrm);
 
-        vec3 base_col = vec3(0.84, 0.92, 0.98);
-        vec3 accent_col = vec3(0.42, 0.88, 1.00);
-        vec3 col = mix(base_col, accent_col, wave_peak * 0.52);
-        v_color = vec4(col, global_alpha);
+        float row_t = clamp((cell.y + 3.0) / 6.0, 0.0, 1.0);
+        if (layer == 0) {
+            vec3 bot_col = vec3(0.62, 0.84, 0.98);
+            vec3 top_col = vec3(0.96, 0.99, 1.00);
+            vec3 glint_col = vec3(0.42, 0.90, 1.00);
+            vec3 col = mix(bot_col, top_col, row_t);
+            col = mix(col, glint_col, wave_peak * 0.34);
+            v_color = vec4(col, global_alpha);
+        } else {
+            vec3 back_bot = vec3(0.10, 0.24, 0.39);
+            vec3 back_top = vec3(0.20, 0.42, 0.62);
+            vec3 col = mix(back_bot, back_top, row_t);
+            v_color = vec4(col, global_alpha);
+        }
     }
 
-    // Local perspective projection so nearer faces expand naturally in 3D.
-    const float cam_z = 1.65;
-    float persp = cam_z / max(cam_z - world_p.z, 0.2);
+    // Perspective projection with clean [0, 1] hardware depth range.
+    const float cam_z = 2.10;
+    float persp = cam_z / max(cam_z - world_p.z, 0.35);
     vec2 screen_p = world_p.xy * persp;
-    gl_Position = vec4(screen_p.x / aspect, screen_p.y, 0.0, 1.0);
+    float depth_z = clamp(0.5 - world_p.z * 0.45, 0.0, 1.0);
+    gl_Position = vec4(screen_p.x / aspect, screen_p.y, depth_z, 1.0);
 }
 @end
 
@@ -645,25 +673,29 @@ out vec4 frag_color;
 
 void main() {
     vec3 n = normalize(v_normal);
-    vec3 key_dir = normalize(vec3(-0.45, 0.72, 0.62));
-    vec3 fill_dir = normalize(vec3(0.55, -0.35, 0.30));
+    vec3 key_dir = normalize(vec3(-0.42, 0.72, 0.62));
+    vec3 fill_dir = normalize(vec3(0.58, -0.30, 0.32));
+    vec3 rim_dir = normalize(vec3(0.0, 0.85, -0.52));
     float key_ndl = max(dot(n, key_dir), 0.0);
     float fill_ndl = max(dot(n, fill_dir), 0.0);
+    float rim_ndl = max(dot(n, rim_dir), 0.0);
 
-    // Strong 3-face value separation so every cube reads unmistakably 3D.
-    float shade = 0.34 + key_ndl * 0.76 + fill_ndl * 0.24;
+    // Rich 3-face value contrast + cool sky rim light for sculptural 3D blocks.
+    float shade = 0.34 + key_ndl * 0.72 + fill_ndl * 0.24 + rim_ndl * 0.18;
 
-    // Crisp specular glint on faces tilted toward key light / viewer.
     vec3 half_v = normalize(key_dir + vec3(0.0, 0.0, 1.0));
-    float spec = pow(max(dot(n, half_v), 0.0), 18.0) * 0.30;
+    float spec = pow(max(dot(n, half_v), 0.0), 22.0) * 0.28;
 
-    // Subtle voxel edge bevel so cube silhouettes and face creases pop.
+    // Crisp voxel edge bevel so every individual block reads cleanly up close.
     vec2 edge_d = min(v_uv, 1.0 - v_uv);
     float min_edge = min(edge_d.x, edge_d.y);
-    float face_fill = smoothstep(0.05, 0.14, min_edge);
-    float bevel = mix(0.76, 1.04, face_fill);
+    float face_fill = smoothstep(0.045, 0.13, min_edge);
+    float bevel = mix(0.74, 1.04, face_fill);
 
-    vec3 col = v_color.rgb * shade * bevel + vec3(spec);
+    // Subtle top-left catchlight edge for crafted voxel sheen.
+    float top_rim = step(0.88, v_uv.y) * 0.07;
+
+    vec3 col = v_color.rgb * shade * bevel + vec3(spec + top_rim * v_color.a);
     frag_color = vec4(col, v_color.a);
 }
 @end

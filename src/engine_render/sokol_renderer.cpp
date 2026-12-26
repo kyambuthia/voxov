@@ -304,8 +304,8 @@ bool SokolRenderer::setup_pipelines() {
     loading_desc.shader = pipelines_.loading_shader;
     loading_desc.cull_mode = SG_CULLMODE_BACK;
     loading_desc.face_winding = SG_FACEWINDING_CCW;
-    loading_desc.depth.compare = SG_COMPAREFUNC_ALWAYS;
-    loading_desc.depth.write_enabled = false;
+    loading_desc.depth.compare = SG_COMPAREFUNC_LESS_EQUAL;
+    loading_desc.depth.write_enabled = true;
     loading_desc.colors[0].blend.enabled = true;
     loading_desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
     loading_desc.colors[0].blend.dst_factor_rgb =
@@ -1009,40 +1009,54 @@ void SokolRenderer::render_frame(const RenderFrameContext &ctx,
                   glm::dvec3(0.0), pipelines_.screen, pipelines_.screen_u16,
                   false);
 
-        // Instanced square-line loading animation overlay
-        if (ctx.loading.active && ctx.loading.alpha > 0.001f &&
-            ctx.loading.instance_count > 0 && pipelines_.loading_squares.id) {
-            struct LoadingVsParams {
-                glm::vec4 params0;
-                glm::vec4 params1;
-            };
-            static_assert(sizeof(LoadingVsParams) == 32);
-            const LoadingVsParams loading_params{
-                .params0 = glm::vec4(
-                    ctx.aspect_ratio > 0.01f ? ctx.aspect_ratio : 16.0f / 9.0f,
-                    ctx.loading.time_seconds,
-                    ctx.loading.alpha,
-                    static_cast<float>(ctx.loading.instance_count)),
-                .params1 = glm::vec4(
-                    ctx.loading.half_extent_y,
-                    ctx.loading.square_half_size_y,
-                    ctx.loading.speed,
-                    static_cast<float>(ctx.loading.word_voxel_count)),
-            };
-            const sg_range loading_vs_range = SG_RANGE(loading_params);
-            sg_apply_pipeline(pipelines_.loading_squares);
-            sg_apply_uniforms(0, &loading_vs_range);
-            const int total_instances = static_cast<int>(
-                ctx.loading.instance_count + ctx.loading.word_voxel_count);
-            sg_draw(0, 36, total_instances);
-            ++draw_calls;
-        }
+    }
+
+    sg_end_pass();
+
+    // Depth-cleared overlay pass for the hero 3D voxel title card and compact
+    // tumbling-cube loading square (preserves rendered world/backdrop color).
+    if (ctx.loading.active && ctx.loading.alpha > 0.001f &&
+        pipelines_.loading_squares.id) {
+        sg_pass title_pass{};
+        title_pass.action.colors[0].load_action = SG_LOADACTION_LOAD;
+        title_pass.action.depth.load_action = SG_LOADACTION_CLEAR;
+        title_pass.action.depth.clear_value = 1.0f;
+        title_pass.action.stencil.load_action = SG_LOADACTION_DONTCARE;
+        title_pass.swapchain = pass.swapchain;
+        sg_begin_pass(&title_pass);
+        sg_apply_viewport(0, 0, surface.width, surface.height, true);
+
+        struct LoadingVsParams {
+            glm::vec4 params0;
+            glm::vec4 params1;
+        };
+        static_assert(sizeof(LoadingVsParams) == 32);
+        const LoadingVsParams loading_params{
+            .params0 = glm::vec4(
+                ctx.aspect_ratio > 0.01f ? ctx.aspect_ratio : 16.0f / 9.0f,
+                ctx.loading.time_seconds,
+                ctx.loading.alpha,
+                static_cast<float>(ctx.loading.instance_count)),
+            .params1 = glm::vec4(
+                ctx.loading.half_extent_y,
+                ctx.loading.square_half_size_y,
+                ctx.loading.speed,
+                ctx.loading.ring_alpha),
+        };
+        const sg_range loading_vs_range = SG_RANGE(loading_params);
+        sg_apply_pipeline(pipelines_.loading_squares);
+        sg_apply_uniforms(0, &loading_vs_range);
+        const int total_instances = static_cast<int>(
+            ctx.loading.instance_count + ctx.loading.word_voxel_count);
+        sg_draw(0, 36, total_instances);
+        ++draw_calls;
+
+        sg_end_pass();
     }
 
     // Write GPU draw call count back so the dev HUD can display it.
     stats.draw_call_count = draw_calls;
 
-    sg_end_pass();
     sg_commit();
 }
 

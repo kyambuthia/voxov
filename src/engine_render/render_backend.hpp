@@ -55,11 +55,12 @@ struct RenderFrameContext {
         bool active = false;
         float time_seconds = 0.0f;
         float alpha = 0.0f;
-        uint32_t instance_count = 28;
-        uint32_t word_voxel_count = 71;
-        float half_extent_y = 0.23f;
-        float square_half_size_y = 0.012f;
-        float speed = 0.16f;
+        float ring_alpha = 0.0f;
+        uint32_t instance_count = 20;
+        uint32_t word_voxel_count = 142;
+        float half_extent_y = 0.095f;
+        float square_half_size_y = 0.0085f;
+        float speed = 0.24f;
     };
     LoadingOverlayParams loading{};
 };

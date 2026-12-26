@@ -2520,7 +2520,7 @@ RenderFrameContext Engine::build_render_context(double frame_dt,
   ctx.loading.alpha = loading_alpha();
   ctx.loading.ring_alpha = loading_ring_alpha();
   ctx.loading.instance_count = 20;
-  ctx.loading.word_voxel_count = 142;
+  ctx.loading.word_voxel_count = 302;
   ctx.loading.half_extent_y = 0.095f;
   ctx.loading.square_half_size_y = 0.0085f;
   ctx.loading.speed = 0.24f;
@@ -3707,51 +3707,39 @@ void Engine::refresh_overlay_text() {
     const float cx = w * 0.5f;
     const float cy = h * 0.5f;
 
-    // Rich cosmic-twilight vertical gradient backdrop for the hero title card.
-    const glm::vec3 zenith(0.024f, 0.044f, 0.082f);
-    const glm::vec3 mid(0.042f, 0.086f, 0.148f);
-    const glm::vec3 base(0.020f, 0.036f, 0.066f);
-    constexpr int kBands = 18;
-    const float band_h = h / static_cast<float>(kBands) + 1.0f;
-    for (int i = 0; i < kBands; ++i) {
-      const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(kBands);
-      const glm::vec3 col = (t < 0.45f)
-          ? glm::mix(zenith, mid, t / 0.45f)
-          : glm::mix(mid, base, (t - 0.45f) / 0.55f);
-      ui.rect({0.0f, static_cast<float>(i) * (h / static_cast<float>(kBands)),
-               w, band_h}, col, alpha);
-    }
+    // Pure black deep-space backdrop for the monumental 3D voxel title card.
+    const glm::vec3 black(0.0f, 0.0f, 0.0f);
+    ui.rect({0.0f, 0.0f, w, h}, black, alpha);
 
-    // Lower zone: either the compact tumbling-cube loading indicator (Loading /
-    // Preview mode) or a clean PLAY button (Ready state).
-    const float lower_cy = cy + 0.40f * 0.5f * h;
+    // Lower zone positioned over the receding 3D space floor underneath VOXOV.
+    const float lower_cy = cy + 0.34f * 0.5f * h;
     if (title_state_ == TitleCardState::Loading || loading_preview_) {
-      const float half_px = 0.095f * 0.5f * h;
+      // Account for perspective scale (cam_z=2.10, ring z=0.25 => 1.135x).
+      const float ring_bottom_y = cy + (0.34f + 0.095f) * 1.135f * 0.5f * h;
       const int dot_count = static_cast<int>(loading_elapsed_ * 3.0f) % 4;
       const std::string label =
           std::string("LOADING") + std::string(static_cast<size_t>(dot_count), '.');
-      const UiRect label_rect{cx - 120.0f, lower_cy + half_px + 20.0f, 240.0f, 20.0f};
+      const UiRect label_rect{cx - 120.0f, ring_bottom_y + 22.0f, 240.0f, 20.0f};
       ui.text_centered(label, label_rect, 15.0f,
-                       glm::mix(base, ui.theme().text_muted, alpha * ring_a));
+                       glm::vec3(0.72f) * (alpha * ring_a));
     } else if (title_state_ == TitleCardState::Ready) {
       const float btn_w = std::min(220.0f, std::max(160.0f, w * 0.18f));
       const float btn_h = 46.0f;
       const UiRect play_rect{cx - btn_w * 0.5f, lower_cy - btn_h * 0.5f, btn_w, btn_h};
       const bool play_hovered = ui.hovered(play_rect);
-      const glm::vec3 border_col = play_hovered ? ui.theme().accent_alt : ui.theme().accent;
-      const glm::vec3 fill_col = play_hovered ? ui.theme().btn_hover : ui.theme().btn_selected;
-      ui.rect(play_rect, border_col, 0.92f * alpha);
+      const glm::vec3 border_col = play_hovered ? glm::vec3(1.0f) : glm::vec3(0.68f);
+      const glm::vec3 fill_col = play_hovered ? glm::vec3(0.16f) : glm::vec3(0.05f);
+      ui.rect(play_rect, border_col, 0.96f * alpha);
       ui.rect({play_rect.x + 1.5f, play_rect.y + 1.5f,
                play_rect.w - 3.0f, play_rect.h - 3.0f},
-              fill_col, 0.92f * alpha);
-      ui.text_centered("PLAY", play_rect, 17.0f,
-                       glm::mix(base, ui.theme().text_primary, alpha));
+              fill_col, 0.96f * alpha);
+      ui.text_centered("PLAY", play_rect, 17.0f, glm::vec3(0.96f) * alpha);
       if (play_hovered && ui.clicked()) {
         title_play_clicked_ = true;
       }
       const UiRect hint_rect{cx - 220.0f, lower_cy + btn_h * 0.5f + 22.0f, 440.0f, 18.0f};
       ui.text_centered("ENTER / SPACE / CLICK TO PLAY", hint_rect, 13.0f,
-                       glm::mix(base, ui.theme().text_muted, alpha));
+                       glm::vec3(0.55f) * alpha);
     }
     return;
   }

@@ -151,18 +151,17 @@ InputState DesktopInputBackend::poll() {
     prev_f_down = f_down;
     prev_e_down = e_down;
 
-    // Debug toggle keys
+    // Debug toggle keys (F3 matches the HUD hint "F3 Debug"; keep F1 as alias).
     const bool f1_down = k(PlatformKey::F1);
-    out.debug_toggle_pressed = f1_down && !prev_f1_down;
+    const bool f3_down = k(PlatformKey::F3);
+    out.debug_toggle_pressed =
+        (f1_down && !prev_f1_down) || (f3_down && !prev_f3_down);
     prev_f1_down = f1_down;
+    prev_f3_down = f3_down;
 
     const bool f2_down = k(PlatformKey::F2);
     out.debug_xray_toggle_pressed = f2_down && !prev_f2_down;
     prev_f2_down = f2_down;
-
-    const bool f3_down = k(PlatformKey::F3);
-    out.debug_collision_only_toggle_pressed = f3_down && !prev_f3_down;
-    prev_f3_down = f3_down;
 
     const bool f4_down = k(PlatformKey::F4);
     out.debug_freeze_toggle_pressed = f4_down && !prev_f4_down;

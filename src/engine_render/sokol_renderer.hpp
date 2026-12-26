@@ -48,6 +48,8 @@ struct SokolPipelines {
     sg_pipeline debug_xray_u16{};
     sg_pipeline screen{};
     sg_pipeline screen_u16{};
+    sg_shader loading_shader{};
+    sg_pipeline loading_squares{};
 };
 
 struct SokolDirectionalLight {

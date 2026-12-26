@@ -454,3 +454,95 @@ void main() {
 }
 @end
 @program blocky_sky sky_vs sky_fs
+
+
+// GPU-instanced loading indicator: small voxel squares traveling along a
+// crisp hollow square perimeter. No vertex buffer is bound; each instance
+// emits a 6-vertex quad positioned by gl_InstanceIndex.
+@vs loading_vs
+layout(binding=0) uniform loading_vs_params {
+    vec4 loading_params0; // x=aspect_ratio, y=time_sec, z=alpha, w=instance_count
+    vec4 loading_params1; // x=half_extent_y, y=square_half_size_y, z=speed, w=unused
+};
+
+out vec2 v_uv;
+out vec4 v_color;
+
+vec2 square_perimeter(float u, float half_extent) {
+    float t = fract(u) * 4.0;
+    if (t < 1.0) {
+        return vec2(mix(-half_extent, half_extent, t), half_extent);
+    } else if (t < 2.0) {
+        return vec2(half_extent, mix(half_extent, -half_extent, t - 1.0));
+    } else if (t < 3.0) {
+        return vec2(mix(half_extent, -half_extent, t - 2.0), -half_extent);
+    }
+    return vec2(-half_extent, mix(-half_extent, half_extent, t - 3.0));
+}
+
+void main() {
+    float aspect = max(loading_params0.x, 0.01);
+    float time_sec = loading_params0.y;
+    float global_alpha = clamp(loading_params0.z, 0.0, 1.0);
+    float count = max(loading_params0.w, 1.0);
+
+    float half_extent = loading_params1.x;
+    float base_half = loading_params1.y;
+    float speed = loading_params1.z;
+
+    float idx = float(gl_InstanceIndex);
+    float base_u = idx / count;
+    // Physically move every square instance clockwise along the square line.
+    float u = fract(base_u + time_sec * speed);
+    vec2 center = square_perimeter(u, half_extent);
+
+    // Secondary chase wave so motion has a crisp leading head and fading tail.
+    float wave_u = fract(u - time_sec * (speed * 2.4));
+    float head = pow(1.0 - wave_u, 2.2);
+    float pulse = 0.72 + 0.28 * sin(time_sec * 3.8 + idx * 0.45);
+    float corner_dist = min(min(abs(fract(u * 4.0)), abs(1.0 - fract(u * 4.0))), 1.0);
+    float corner_boost = 1.0 - smoothstep(0.0, 0.14, corner_dist);
+
+    float scale = mix(0.72, 1.48, head) * mix(0.95, 1.12, corner_boost);
+    vec2 local_corners[6] = vec2[6](
+        vec2(-1.0, -1.0),
+        vec2( 1.0, -1.0),
+        vec2( 1.0,  1.0),
+        vec2(-1.0, -1.0),
+        vec2( 1.0,  1.0),
+        vec2(-1.0,  1.0)
+    );
+    vec2 corner = local_corners[gl_VertexIndex];
+    vec2 pos = center + corner * (base_half * scale);
+    gl_Position = vec4(pos.x / aspect, pos.y, 0.0, 1.0);
+
+    v_uv = corner * 0.5 + 0.5;
+
+    vec3 tail_col = vec3(0.16, 0.29, 0.45);
+    vec3 mid_col  = vec3(0.30, 0.80, 1.00);
+    vec3 head_col = vec3(0.76, 1.00, 0.94);
+    vec3 col = mix(tail_col, mid_col, smoothstep(0.0, 0.65, head));
+    col = mix(col, head_col, smoothstep(0.55, 1.0, head) * 0.85 + corner_boost * 0.22);
+    float alpha = mix(0.38, 1.0, head) * pulse * global_alpha;
+    v_color = vec4(col, alpha);
+}
+@end
+
+@fs loading_fs
+in vec2 v_uv;
+in vec4 v_color;
+out vec4 frag_color;
+
+void main() {
+    // Crisp subtle voxel bevel so each instanced square reads sharply.
+    vec2 edge_d = min(v_uv, 1.0 - v_uv);
+    float min_edge = min(edge_d.x, edge_d.y);
+    float inner_hi = smoothstep(0.08, 0.22, min_edge);
+    vec3 col = v_color.rgb * mix(0.78, 1.08, inner_hi);
+    // Bright top-left pixel rim for a subtle lit-block feel.
+    float rim = step(0.84, v_uv.y) * 0.14 + step(0.16, 1.0 - v_uv.x) * 0.06;
+    col += vec3(rim * v_color.a);
+    frag_color = vec4(col, v_color.a);
+}
+@end
+@program loading_squares loading_vs loading_fs

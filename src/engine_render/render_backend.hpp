@@ -50,6 +50,17 @@ struct RenderFrameContext {
         glm::vec4 sky_color{0.08f, 0.10f, 0.14f, 1.0f}; // HDR sky color for clear
     };
     AtmosphereUniformBlock atmosphere{};
+
+    struct LoadingOverlayParams {
+        bool active = false;
+        float time_seconds = 0.0f;
+        float alpha = 0.0f;
+        uint32_t instance_count = 36;
+        float half_extent_y = 0.18f;
+        float square_half_size_y = 0.011f;
+        float speed = 0.16f;
+    };
+    LoadingOverlayParams loading{};
 };
 
 class IRenderBackend {

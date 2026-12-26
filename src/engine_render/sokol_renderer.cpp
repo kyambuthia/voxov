@@ -295,6 +295,30 @@ bool SokolRenderer::setup_pipelines() {
     scr_desc.label = "voxov-screen-u16";
     pipelines_.screen_u16 = sg_make_pipeline(&scr_desc);
 
+    // GPU-instanced loading animation pipeline (no vertex buffer, alpha blended).
+    const sg_shader_desc *loading_shader_desc =
+        voxov_scene_loading_squares_shader_desc(sg_query_backend());
+    if (loading_shader_desc == nullptr) return false;
+    pipelines_.loading_shader = sg_make_shader(loading_shader_desc);
+    sg_pipeline_desc loading_desc{};
+    loading_desc.shader = pipelines_.loading_shader;
+    loading_desc.cull_mode = SG_CULLMODE_NONE;
+    loading_desc.depth.compare = SG_COMPAREFUNC_ALWAYS;
+    loading_desc.depth.write_enabled = false;
+    loading_desc.colors[0].blend.enabled = true;
+    loading_desc.colors[0].blend.src_factor_rgb = SG_BLENDFACTOR_SRC_ALPHA;
+    loading_desc.colors[0].blend.dst_factor_rgb =
+        SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    loading_desc.colors[0].blend.src_factor_alpha = SG_BLENDFACTOR_ONE;
+    loading_desc.colors[0].blend.dst_factor_alpha =
+        SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+    loading_desc.label = "voxov-loading-squares";
+    pipelines_.loading_squares = sg_make_pipeline(&loading_desc);
+    if (sg_query_pipeline_state(pipelines_.loading_squares) !=
+        SG_RESOURCESTATE_VALID) {
+        return false;
+    }
+
     return true;
 }
 
@@ -431,6 +455,8 @@ void SokolRenderer::shutdown() {
     if (pipelines_.debug_xray_u16.id) sg_destroy_pipeline(pipelines_.debug_xray_u16);
     if (pipelines_.screen.id) sg_destroy_pipeline(pipelines_.screen);
     if (pipelines_.screen_u16.id) sg_destroy_pipeline(pipelines_.screen_u16);
+    if (pipelines_.loading_squares.id) sg_destroy_pipeline(pipelines_.loading_squares);
+    if (pipelines_.loading_shader.id) sg_destroy_shader(pipelines_.loading_shader);
     pipelines_ = {};
 
     sg_shutdown();
@@ -981,6 +1007,33 @@ void SokolRenderer::render_frame(const RenderFrameContext &ctx,
         draw_mesh(debug_screen_mesh_, glm::mat4(1.0f), model, camera_pos,
                   glm::dvec3(0.0), pipelines_.screen, pipelines_.screen_u16,
                   false);
+
+        // Instanced square-line loading animation overlay
+        if (ctx.loading.active && ctx.loading.alpha > 0.001f &&
+            ctx.loading.instance_count > 0 && pipelines_.loading_squares.id) {
+            struct LoadingVsParams {
+                glm::vec4 params0;
+                glm::vec4 params1;
+            };
+            static_assert(sizeof(LoadingVsParams) == 32);
+            const LoadingVsParams loading_params{
+                .params0 = glm::vec4(
+                    ctx.aspect_ratio > 0.01f ? ctx.aspect_ratio : 16.0f / 9.0f,
+                    ctx.loading.time_seconds,
+                    ctx.loading.alpha,
+                    static_cast<float>(ctx.loading.instance_count)),
+                .params1 = glm::vec4(
+                    ctx.loading.half_extent_y,
+                    ctx.loading.square_half_size_y,
+                    ctx.loading.speed,
+                    0.0f),
+            };
+            const sg_range loading_vs_range = SG_RANGE(loading_params);
+            sg_apply_pipeline(pipelines_.loading_squares);
+            sg_apply_uniforms(0, &loading_vs_range);
+            sg_draw(0, 6, static_cast<int>(ctx.loading.instance_count));
+            ++draw_calls;
+        }
     }
 
     // Write GPU draw call count back so the dev HUD can display it.

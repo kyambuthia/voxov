@@ -140,7 +140,7 @@ struct CameraRig {
     float maxDistance = 0.0f;
     float pivotHeight = 0.0f;
     float sensitivityMouse = 0.11f;
-    float sensitivityTouch = 120.0f;
+    float sensitivityTouch = 1.0f;
     float pitchMinDeg = -89.0f;
     float pitchMaxDeg = 89.0f;
     float follow_lag = 0.0f;

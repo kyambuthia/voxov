@@ -438,7 +438,10 @@ MovementDebug PlayerControllerSystem::compute_movement_vectors(float yaw_deg, gl
 }
 
 void PlayerControllerSystem::update_camera_rig(PlayerEntity &player, const InputState &input, bool touch_mode, float dt) {
-    const float sensitivity = touch_mode ? player.camera_rig.sensitivityTouch * dt : player.camera_rig.sensitivityMouse;
+    (void)dt;
+    // Both mouse and touch deliver per-frame position deltas, NOT velocities.
+    // Multiplying touch deltas by dt caused low-FPS frames to overshoot wildly.
+    const float sensitivity = touch_mode ? player.camera_rig.sensitivityTouch : player.camera_rig.sensitivityMouse;
     player.camera_rig.yaw += input.look_delta.x * sensitivity;
     player.camera_rig.pitch -= input.look_delta.y * sensitivity;
 

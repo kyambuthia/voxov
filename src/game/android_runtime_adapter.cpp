@@ -6,9 +6,11 @@
 #include <cmath>
 
 namespace {
-constexpr float kTouchLookSensitivity = 0.30f;
-constexpr float kTouchLookMaxStep = 24.0f;
-constexpr float kMoveDeadzone = 0.14f;
+// Resolution-normalized fixed-speed touch look (degrees per screen height).
+// 90 deg per full screen-height swipe gives crisp micro-aiming with comfortable turns.
+constexpr float kTouchDegPerScreenHeight = 90.0f;
+constexpr float kTouchLookMaxDegPerEvent = 14.0f;
+constexpr float kMoveDeadzone = 0.12f;
 } // namespace
 
 AndroidRuntimeInputAdapter::AndroidRuntimeInputAdapter(
@@ -59,7 +61,8 @@ int32_t AndroidRuntimeInputAdapter::handle_input(AInputEvent *event) {
     const float logical_h =
         std::max(1.0f, static_cast<float>(surface_state_.surface.height) / dpi);
     const TouchHudLayout layout = compute_touch_hud_layout(logical_w, logical_h);
-    const float move_radius = std::max(44.0f, layout.move_pad.w * 0.44f);
+    const float move_radius = std::max(60.0f, layout.move_pad.w * 0.46f);
+    const float look_deg_per_px = kTouchDegPerScreenHeight / logical_h;
 
     auto update_pointer = [&](size_t index) {
         const int32_t pointer_id = AMotionEvent_getPointerId(event, index);
@@ -80,12 +83,13 @@ int32_t AndroidRuntimeInputAdapter::handle_input(AInputEvent *event) {
                 move_ = (raw / len) * scaled;
             }
         } else if (state->zone == PointerZone::Look) {
+            // Linear 1:1 fixed-speed mapping in degrees (frame-rate independent).
             const float dx = std::clamp(
-                (x - state->prev_x) * kTouchLookSensitivity,
-                -kTouchLookMaxStep, kTouchLookMaxStep);
+                (x - state->prev_x) * look_deg_per_px,
+                -kTouchLookMaxDegPerEvent, kTouchLookMaxDegPerEvent);
             const float dy = std::clamp(
-                (y - state->prev_y) * kTouchLookSensitivity,
-                -kTouchLookMaxStep, kTouchLookMaxStep);
+                (y - state->prev_y) * look_deg_per_px,
+                -kTouchLookMaxDegPerEvent, kTouchLookMaxDegPerEvent);
             look_delta_ += glm::vec2(dx, dy);
         }
         state->prev_x = x;
@@ -201,7 +205,8 @@ AndroidRuntimeInputAdapter::classify(float x, float y, int *out_hotbar_slot) con
         return PointerZone::None;
     }
 
-    if (layout.move_pad.contains(x, y) || x < w * 0.45f) {
+    // Dynamic joystick: left 50% of screen (outside buttons/hotbar) moves.
+    if (layout.move_pad.contains(x, y) || x < w * 0.50f) {
         return PointerZone::Move;
     }
     return PointerZone::Look;

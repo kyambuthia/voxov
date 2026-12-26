@@ -43,7 +43,9 @@ inline TouchHudLayout compute_touch_hud_layout(float logical_w, float logical_h)
     out.cam   = {gap * 2.0f + btn * 1.10f, gap, btn * 0.90f, pill_h};
     out.debug = {w - gap - btn * 0.95f, gap, btn * 0.95f, pill_h};
 
-    const float pad_s = btn * 1.60f;
+    // Generous movement pad anchored cleanly on the left; actual drag zone
+    // spans the entire left half of the screen (dynamic joystick).
+    const float pad_s = btn * 2.05f;
     out.move_pad = {gap, h - gap - pad_s, pad_s, pad_s};
 
     const float rx = w - gap - btn;

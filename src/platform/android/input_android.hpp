@@ -21,6 +21,10 @@ public:
     void set_debug_xray_toggle(bool pressed);
     void set_debug_collision_only_toggle(bool pressed);
     void set_debug_freeze_toggle(bool pressed);
+    void set_dig(bool pressed);
+    void set_use(bool pressed);
+    void set_camera_toggle(bool pressed);
+    void set_hotbar_slot(int slot);
 
 private:
     glm::vec2 left_stick = glm::vec2(0.0f);
@@ -45,4 +49,11 @@ private:
     bool prev_debug_collision_only_toggle = false;
     bool debug_freeze_toggle = false;
     bool prev_debug_freeze_toggle = false;
+    bool dig = false;
+    bool prev_dig = false;
+    bool use = false;
+    bool prev_use = false;
+    bool camera_toggle = false;
+    bool prev_camera_toggle = false;
+    int hotbar_slot = -1;
 };

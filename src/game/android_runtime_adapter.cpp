@@ -1,7 +1,15 @@
 #include "game/android_runtime_adapter.hpp"
 
+#include "engine_input/touch_layout.hpp"
+
 #include <algorithm>
 #include <cmath>
+
+namespace {
+constexpr float kTouchLookSensitivity = 0.30f;
+constexpr float kTouchLookMaxStep = 24.0f;
+constexpr float kMoveDeadzone = 0.14f;
+} // namespace
 
 AndroidRuntimeInputAdapter::AndroidRuntimeInputAdapter(
     const AndroidRuntimeSurface &surface_state)
@@ -14,17 +22,22 @@ GameRuntimeInputFrame AndroidRuntimeInputAdapter::poll_input() {
     frame.primary.cursor_position = touch_cursor_pos_;
     frame.primary.ui_left_click_pressed = touch_tap_pressed_;
     frame.touch_mode = true;
+
     touch_tap_pressed_ = false;
     menu_toggle_ = false;
-    menu_up_ = false;
-    menu_down_ = false;
-    menu_select_ = false;
-    look_delta_ = glm::vec2(0.0f);
     debug_toggle_ = false;
-    debug_xray_toggle_ = false;
-    debug_collision_only_toggle_ = false;
-    debug_freeze_toggle_ = false;
+    dig_pressed_ = false;
+    use_pressed_ = false;
+    camera_toggle_pressed_ = false;
+    hotbar_slot_pressed_ = -1;
+    look_delta_ = glm::vec2(0.0f);
     input_backend_.set_right_stick(look_delta_);
+    input_backend_.set_dig(false);
+    input_backend_.set_use(false);
+    input_backend_.set_camera_toggle(false);
+    input_backend_.set_menu_toggle(false);
+    input_backend_.set_debug_toggle(false);
+    input_backend_.set_hotbar_slot(-1);
     return frame;
 }
 
@@ -33,6 +46,7 @@ int32_t AndroidRuntimeInputAdapter::handle_input(AInputEvent *event) {
         return 0;
     }
 
+    const float dpi = std::max(1.0f, surface_state_.surface.dpi_scale);
     const int32_t action = AMotionEvent_getAction(event);
     const int32_t masked = action & AMOTION_EVENT_ACTION_MASK;
     const int32_t action_index =
@@ -40,28 +54,39 @@ int32_t AndroidRuntimeInputAdapter::handle_input(AInputEvent *event) {
         AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
     const size_t pointer_count = AMotionEvent_getPointerCount(event);
 
+    const float logical_w =
+        std::max(1.0f, static_cast<float>(surface_state_.surface.width) / dpi);
+    const float logical_h =
+        std::max(1.0f, static_cast<float>(surface_state_.surface.height) / dpi);
+    const TouchHudLayout layout = compute_touch_hud_layout(logical_w, logical_h);
+    const float move_radius = std::max(44.0f, layout.move_pad.w * 0.44f);
+
     auto update_pointer = [&](size_t index) {
         const int32_t pointer_id = AMotionEvent_getPointerId(event, index);
         PointerState *state = find_pointer(pointer_id);
         if (state == nullptr) {
             return;
         }
-
-        const float x = AMotionEvent_getX(event, index);
-        const float y = AMotionEvent_getY(event, index);
-        const PointerZone zone = classify(state->start_x, state->start_y);
-        if (zone == PointerZone::Move) {
-            const glm::vec2 delta(x - state->start_x, y - state->start_y);
-            const float radius = std::max(48.0f, surface_state_.surface.height * 0.16f);
-            move_ = glm::clamp(
-                glm::vec2(delta.x / radius, -delta.y / radius),
-                glm::vec2(-1.0f),
-                glm::vec2(1.0f));
-            if (glm::length(move_) > 1.0f) {
-                move_ = glm::normalize(move_);
+        const float x = AMotionEvent_getX(event, index) / dpi;
+        const float y = AMotionEvent_getY(event, index) / dpi;
+        if (state->zone == PointerZone::Move) {
+            const glm::vec2 raw(x - state->start_x, -(y - state->start_y));
+            const float len = glm::length(raw);
+            const float norm = len / move_radius;
+            if (norm < kMoveDeadzone) {
+                move_ = glm::vec2(0.0f);
+            } else {
+                const float scaled = std::min(1.0f, (norm - kMoveDeadzone) / (1.0f - kMoveDeadzone));
+                move_ = (raw / len) * scaled;
             }
-        } else if (zone == PointerZone::Look) {
-            look_delta_ += glm::vec2(x - state->prev_x, y - state->prev_y);
+        } else if (state->zone == PointerZone::Look) {
+            const float dx = std::clamp(
+                (x - state->prev_x) * kTouchLookSensitivity,
+                -kTouchLookMaxStep, kTouchLookMaxStep);
+            const float dy = std::clamp(
+                (y - state->prev_y) * kTouchLookSensitivity,
+                -kTouchLookMaxStep, kTouchLookMaxStep);
+            look_delta_ += glm::vec2(dx, dy);
         }
         state->prev_x = x;
         state->prev_y = y;
@@ -75,32 +100,32 @@ int32_t AndroidRuntimeInputAdapter::handle_input(AInputEvent *event) {
         if (state == nullptr) {
             return;
         }
+        const float lx = AMotionEvent_getX(event, index) / dpi;
+        const float ly = AMotionEvent_getY(event, index) / dpi;
+        int hotbar_slot = -1;
+        const PointerZone zone = classify(lx, ly, &hotbar_slot);
         state->id = AMotionEvent_getPointerId(event, index);
-        state->start_x = state->prev_x = AMotionEvent_getX(event, index);
-        state->start_y = state->prev_y = AMotionEvent_getY(event, index);
-        const float dpi = std::max(1.0f, surface_state_.surface.dpi_scale);
-        touch_cursor_pos_ = glm::vec2(state->start_x / dpi, state->start_y / dpi);
+        state->zone = zone;
+        state->start_x = state->prev_x = lx;
+        state->start_y = state->prev_y = ly;
+
+        touch_cursor_pos_ = glm::vec2(lx, ly);
         touch_tap_pressed_ = true;
 
-        switch (classify(state->start_x, state->start_y)) {
-        case PointerZone::Jump:
-            jump_held_ = true;
-            menu_select_ = true;
+        switch (zone) {
+        case PointerZone::Jump:   jump_held_ = true; break;
+        case PointerZone::Run:    sprint_toggled_ = !sprint_toggled_; break;
+        case PointerZone::Crouch: crouch_toggled_ = !crouch_toggled_; break;
+        case PointerZone::Dig:    dig_pressed_ = true; break;
+        case PointerZone::Use:    use_pressed_ = true; break;
+        case PointerZone::Menu:   menu_toggle_ = true; break;
+        case PointerZone::Cam:    camera_toggle_pressed_ = true; break;
+        case PointerZone::Debug:  debug_toggle_ = true; break;
+        case PointerZone::Hotbar:
+            if (hotbar_slot >= 0) {
+                hotbar_slot_pressed_ = hotbar_slot;
+            }
             break;
-        case PointerZone::Sprint:
-            sprint_held_ = true;
-            menu_down_ = true;
-            break;
-        case PointerZone::Crouch:
-            crouch_held_ = true;
-            menu_up_ = true;
-            break;
-        case PointerZone::Menu: menu_toggle_ = true; break;
-        case PointerZone::GodMode: godmode_expanded_ = !godmode_expanded_; break;
-        case PointerZone::GodF1: debug_toggle_ = true; break;
-        case PointerZone::GodF2: debug_xray_toggle_ = true; break;
-        case PointerZone::GodF3: debug_collision_only_toggle_ = true; break;
-        case PointerZone::GodF4: debug_freeze_toggle_ = true; break;
         default: break;
         }
     };
@@ -114,13 +139,10 @@ int32_t AndroidRuntimeInputAdapter::handle_input(AInputEvent *event) {
         if (state == nullptr) {
             return;
         }
-
-        switch (classify(state->start_x, state->start_y)) {
-        case PointerZone::Move: move_ = glm::vec2(0.0f); break;
-        case PointerZone::Jump: jump_held_ = false; break;
-        case PointerZone::Sprint: sprint_held_ = false; break;
-        case PointerZone::Crouch: crouch_held_ = false; break;
-        default: break;
+        if (state->zone == PointerZone::Move) {
+            move_ = glm::vec2(0.0f);
+        } else if (state->zone == PointerZone::Jump) {
+            jump_held_ = false;
         }
         *state = PointerState{};
     };
@@ -136,8 +158,6 @@ int32_t AndroidRuntimeInputAdapter::handle_input(AInputEvent *event) {
         move_ = glm::vec2(0.0f);
         look_delta_ = glm::vec2(0.0f);
         jump_held_ = false;
-        sprint_held_ = false;
-        crouch_held_ = false;
     } else if (masked == AMOTION_EVENT_ACTION_MOVE) {
         for (size_t i = 0; i < pointer_count; ++i) {
             update_pointer(i);
@@ -154,69 +174,37 @@ void AndroidRuntimeInputAdapter::reset_frame_delta() {
 }
 
 AndroidRuntimeInputAdapter::PointerZone
-AndroidRuntimeInputAdapter::classify(float x, float y) const {
-    const int width = std::max(1, surface_state_.surface.width);
-    const int height = std::max(1, surface_state_.surface.height);
-    const float short_edge = static_cast<float>(std::min(width, height));
-    const float button = std::max(72.0f, short_edge * 0.16f);
-    const float gap = std::max(14.0f, short_edge * 0.025f);
+AndroidRuntimeInputAdapter::classify(float x, float y, int *out_hotbar_slot) const {
+    const float dpi = std::max(1.0f, surface_state_.surface.dpi_scale);
+    const float w = std::max(1.0f, static_cast<float>(surface_state_.surface.width) / dpi);
+    const float h = std::max(1.0f, static_cast<float>(surface_state_.surface.height) / dpi);
+    const TouchHudLayout layout = compute_touch_hud_layout(w, h);
 
-    if (x < button * 1.35f && y < button) {
-        return PointerZone::Menu;
-    }
+    if (layout.menu.contains(x, y))   return PointerZone::Menu;
+    if (layout.cam.contains(x, y))    return PointerZone::Cam;
+    if (layout.debug.contains(x, y))  return PointerZone::Debug;
+    if (layout.jump.contains(x, y))   return PointerZone::Jump;
+    if (layout.run.contains(x, y))    return PointerZone::Run;
+    if (layout.crouch.contains(x, y)) return PointerZone::Crouch;
+    if (layout.dig.contains(x, y))    return PointerZone::Dig;
+    if (layout.use.contains(x, y))    return PointerZone::Use;
 
-    // GOD MODE toggle: top-right corner
-    const float right = static_cast<float>(width) - gap;
-    const float god_x0 = right - button * 1.2f;
-    const float god_y0 = gap;
-    const float god_x1 = right;
-    const float god_y1 = gap + button;
-    if (godmode_expanded_) {
-        // Check GOD toggle itself first
-        if (x >= god_x0 && x <= god_x1 && y >= god_y0 && y <= god_y1) {
-            return PointerZone::GodMode;
-        }
-        // F1-F4 row just below the GOD button
-        const float f_y0 = god_y1 + gap * 0.5f;
-        const float f_y1 = f_y0 + button;
-        const float f_total_width = button * 4.0f + gap * 3.0f;
-        const float f_x_start = right - f_total_width;
-        for (int i = 0; i < 4; ++i) {
-            const float fx0 = f_x_start + static_cast<float>(i) * (button + gap);
-            const float fx1 = fx0 + button;
-            if (x >= fx0 && x <= fx1 && y >= f_y0 && y <= f_y1) {
-                return static_cast<PointerZone>(
-                    static_cast<int>(PointerZone::GodF1) + i);
+    for (size_t i = 0; i < layout.hotbar_slots.size(); ++i) {
+        if (layout.hotbar_slots[i].contains(x, y)) {
+            if (out_hotbar_slot) {
+                *out_hotbar_slot = static_cast<int>(i);
             }
-        }
-    } else {
-        if (x >= god_x0 && x <= god_x1 && y >= god_y0 && y <= god_y1) {
-            return PointerZone::GodMode;
+            return PointerZone::Hotbar;
         }
     }
-
-    const float bottom = static_cast<float>(height) - gap;
-    const bool in_jump = x >= right - button && x <= right &&
-                         y >= bottom - button && y <= bottom;
-    const bool in_sprint = x >= right - button * 2.0f - gap &&
-                           x <= right - button - gap &&
-                           y >= bottom - button && y <= bottom;
-    const bool in_crouch = x >= right - button && x <= right &&
-                           y >= bottom - button * 2.0f - gap &&
-                           y <= bottom - button - gap;
-    if (in_jump) {
-        return PointerZone::Jump;
-    }
-    if (in_sprint) {
-        return PointerZone::Sprint;
-    }
-    if (in_crouch) {
-        return PointerZone::Crouch;
+    if (layout.hotbar_bar.contains(x, y)) {
+        return PointerZone::None;
     }
 
-    return x < static_cast<float>(width) * 0.5f
-               ? PointerZone::Move
-               : PointerZone::Look;
+    if (layout.move_pad.contains(x, y) || x < w * 0.45f) {
+        return PointerZone::Move;
+    }
+    return PointerZone::Look;
 }
 
 AndroidRuntimeInputAdapter::PointerState *
@@ -243,16 +231,14 @@ void AndroidRuntimeInputAdapter::sync_backend_buttons() {
     input_backend_.set_left_stick(move_);
     input_backend_.set_right_stick(look_delta_);
     input_backend_.set_jump(jump_held_);
-    input_backend_.set_sprint(sprint_held_);
-    input_backend_.set_crouch(crouch_held_);
+    input_backend_.set_sprint(sprint_toggled_);
+    input_backend_.set_crouch(crouch_toggled_);
+    input_backend_.set_dig(dig_pressed_);
+    input_backend_.set_use(use_pressed_);
+    input_backend_.set_camera_toggle(camera_toggle_pressed_);
     input_backend_.set_menu_toggle(menu_toggle_);
-    input_backend_.set_menu_up(menu_up_);
-    input_backend_.set_menu_down(menu_down_);
-    input_backend_.set_menu_select(menu_select_);
     input_backend_.set_debug_toggle(debug_toggle_);
-    input_backend_.set_debug_xray_toggle(debug_xray_toggle_);
-    input_backend_.set_debug_collision_only_toggle(debug_collision_only_toggle_);
-    input_backend_.set_debug_freeze_toggle(debug_freeze_toggle_);
+    input_backend_.set_hotbar_slot(hotbar_slot_pressed_);
 }
 
 AndroidRuntimePlatformAdapter::AndroidRuntimePlatformAdapter(

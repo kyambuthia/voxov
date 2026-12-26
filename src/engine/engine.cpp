@@ -1,4 +1,5 @@
 #include "engine/engine.hpp"
+#include "engine_input/touch_layout.hpp"
 #include "engine_ui/ui_context.hpp"
 #include "engine_net/net_reconcile.hpp"
 #include "engine_gameplay/animation/skeletal_animator.hpp"
@@ -202,12 +203,6 @@ std::string uppercase_ascii(std::string value) {
         static_cast<unsigned char>(character)));
   }
   return value;
-}
-
-void append_touch_button_hint(RenderMesh &dst, float x0, float y0, float x1,
-                              float y1, const std::string &label) {
-  append_screen_rect(dst, x0, y0, x1, y1, glm::vec3(0.02f, 0.02f, 0.02f));
-  append_screen_label(dst, label, x0 + 0.025f, y0 - 0.045f, 0.0048f);
 }
 
 void disable_gameplay_actions(InputState &input) {
@@ -3809,12 +3804,7 @@ void Engine::refresh_overlay_text() {
     ui.text("ESC Resume/Back   Click or Enter Select   Ctrl+Q Quit",
             px + kPad, py + panel_h - 26.0f, 12.0f, ui.theme().text_muted);
 
-    if (touch_controls_visible_) {
-      append_screen_label(scene.debug_screen,
-                          "Touch: RUN=DOWN  CROUCH=UP  JUMP=SELECT  MENU=CLOSE",
-                          -0.88f, -0.64f, 0.0048f,
-                          glm::vec3(0.88f, 0.95f, 1.0f));
-    }
+    // Touch users tap menu buttons directly; no stray legacy text line.
     return;
   }
 
@@ -3876,24 +3866,33 @@ void Engine::refresh_overlay_text() {
   }
 
   if (touch_controls_visible_) {
-    const float w = ui.width();
-    const float h = ui.height();
-    const float short_edge = std::min(w, h);
-    const float btn = std::max(56.0f, short_edge * 0.135f);
-    const float gap = std::max(10.0f, short_edge * 0.022f);
-    auto touch_pill = [&](UiRect r, const std::string &lbl, const glm::vec3 &accent) {
-      ui.panel(r, accent, 1.0f);
-      ui.text_centered(lbl, r, 13.0f, ui.theme().text_primary);
+    const TouchHudLayout layout = compute_touch_hud_layout(ui.width(), ui.height());
+    auto to_ui = [](TouchRect r) { return UiRect{r.x, r.y, r.w, r.h}; };
+    auto touch_pill = [&](TouchRect tr, const std::string &lbl, bool active) {
+      const UiRect r = to_ui(tr);
+      ui.panel(r, active ? ui.theme().accent : ui.theme().panel_border,
+               active ? 1.5f : 1.0f);
+      ui.text_centered(lbl, r, 13.0f,
+                       active ? ui.theme().text_selected : ui.theme().text_primary);
     };
-    touch_pill({gap, gap, btn * 1.15f, btn * 0.62f}, "MENU", ui.theme().panel_border);
-    touch_pill({w - gap - btn * 1.05f, gap, btn * 1.05f, btn * 0.62f}, "GOD",
-               ui.theme().accent);
-    touch_pill({gap, h - gap - btn, btn * 1.15f, btn}, "MOVE", ui.theme().panel_border);
-    const float rx = w - gap - btn;
-    const float by = h - gap - btn;
-    touch_pill({rx, by, btn, btn}, "JUMP", ui.theme().accent);
-    touch_pill({rx - btn - gap, by, btn, btn}, "RUN", ui.theme().panel_border);
-    touch_pill({rx, by - btn - gap, btn, btn}, "CROUCH", ui.theme().panel_border);
+    touch_pill(layout.menu, "MENU", false);
+    touch_pill(layout.cam, "CAM", local_player.camera_rig.distance > 0.1f);
+    touch_pill(layout.debug, "DBG", session_state_.devhud_enabled);
+
+    // Virtual movement pad with crisp crosshair guide lines.
+    const UiRect mp = to_ui(layout.move_pad);
+    ui.panel(mp, ui.theme().panel_border, 1.0f);
+    ui.rect({mp.x + mp.w * 0.5f - 0.5f, mp.y + 12.0f, 1.0f, mp.h - 24.0f},
+            ui.theme().panel_border, 0.35f);
+    ui.rect({mp.x + 12.0f, mp.y + mp.h * 0.5f - 0.5f, mp.w - 24.0f, 1.0f},
+            ui.theme().panel_border, 0.35f);
+    ui.text_centered("MOVE", mp, 12.0f, ui.theme().text_muted);
+
+    touch_pill(layout.jump, "JUMP", true);
+    touch_pill(layout.run, "RUN", false);
+    touch_pill(layout.dig, "DIG", false);
+    touch_pill(layout.use, "USE", false);
+    touch_pill(layout.crouch, "CROUCH", false);
   }
 
   if (piloting_ship_) {

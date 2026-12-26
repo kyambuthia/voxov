@@ -23,30 +23,31 @@ public:
     void reset_frame_delta();
 
 private:
+    enum class PointerZone {
+        None,
+        Move,
+        Look,
+        Jump,
+        Run,
+        Crouch,
+        Dig,
+        Use,
+        Menu,
+        Cam,
+        Debug,
+        Hotbar,
+    };
+
     struct PointerState {
         int32_t id = -1;
+        PointerZone zone = PointerZone::None;
         float start_x = 0.0f;
         float start_y = 0.0f;
         float prev_x = 0.0f;
         float prev_y = 0.0f;
     };
 
-    enum class PointerZone {
-        None,
-        Move,
-        Look,
-        Jump,
-        Sprint,
-        Crouch,
-        Menu,
-        GodMode,
-        GodF1,
-        GodF2,
-        GodF3,
-        GodF4,
-    };
-
-    PointerZone classify(float x, float y) const;
+    PointerZone classify(float x_logical, float y_logical, int *out_hotbar_slot = nullptr) const;
     PointerState *find_pointer(int32_t pointer_id);
     PointerState *free_pointer();
     void sync_backend_buttons();
@@ -57,17 +58,14 @@ private:
     glm::vec2 move_{0.0f};
     glm::vec2 look_delta_{0.0f};
     bool jump_held_ = false;
-    bool sprint_held_ = false;
-    bool crouch_held_ = false;
+    bool sprint_toggled_ = false;
+    bool crouch_toggled_ = false;
+    bool dig_pressed_ = false;
+    bool use_pressed_ = false;
+    bool camera_toggle_pressed_ = false;
     bool menu_toggle_ = false;
-    bool menu_up_ = false;
-    bool menu_down_ = false;
-    bool menu_select_ = false;
-    bool godmode_expanded_ = false;
     bool debug_toggle_ = false;
-    bool debug_xray_toggle_ = false;
-    bool debug_collision_only_toggle_ = false;
-    bool debug_freeze_toggle_ = false;
+    int hotbar_slot_pressed_ = -1;
     glm::vec2 touch_cursor_pos_{0.0f};
     bool touch_tap_pressed_ = false;
 };

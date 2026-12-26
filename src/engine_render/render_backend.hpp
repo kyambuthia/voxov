@@ -57,7 +57,7 @@ struct RenderFrameContext {
         float alpha = 0.0f;
         float ring_alpha = 0.0f;
         uint32_t instance_count = 20;
-        uint32_t word_voxel_count = 142;
+        uint32_t word_voxel_count = 302; // 142 VOXOV + 120 3D floor + 40 stars
         float half_extent_y = 0.095f;
         float square_half_size_y = 0.0085f;
         float speed = 0.24f;

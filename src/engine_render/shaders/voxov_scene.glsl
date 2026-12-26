@@ -456,10 +456,11 @@ void main() {
 @program blocky_sky sky_vs sky_fs
 
 
-// GPU-instanced title card & loading indicator:
-//   - Instances [0 .. ring_count-1]: compact square line of tumbling 3D cubes
-//   - Instances [ring_count .. ring_count+141]: hero 2-layer extruded 3D voxel
-//     "VOXOV" wordmark (71 front ice-white/cyan + 71 back steel-blue blocks).
+// GPU-instanced title card & loading indicator (monochrome black/white):
+//   - [0 .. ring_count-1]: compact square line of tumbling 3D cubes
+//   - [ring_count .. ring_count+141]: static 2-layer extruded 3D voxel "VOXOV"
+//   - [ring_count+142 .. ring_count+261]: 15x8 receding 3D space floor nodes
+//   - [ring_count+262 .. ring_count+301]: 40 distant 3D starfield voxel cubes
 // Rendered in a depth-cleared pass for exact hardware 3D occlusion.
 @vs loading_vs
 layout(binding=0) uniform loading_vs_params {
@@ -481,6 +482,10 @@ vec2 square_perimeter(float u, float half_extent) {
         return vec2(mix(half_extent, -half_extent, t - 2.0), -half_extent);
     }
     return vec2(-half_extent, mix(-half_extent, half_extent, t - 3.0));
+}
+
+float star_hash(float n) {
+    return fract(sin(n * 127.1 + 311.7) * 43758.5453123);
 }
 
 mat3 rot_x(float a) {
@@ -560,8 +565,12 @@ void main() {
     }
 
     vec3 world_p = vec3(0.0);
-    if (inst_id < ring_count) {
-        // Compact square line of tumbling 3D cubes positioned beneath the logo.
+    const int word_start = ring_count;
+    const int floor_start = ring_count + 142;
+    const int star_start = floor_start + 120;
+
+    if (inst_id < word_start) {
+        // Compact square line of tumbling monochrome 3D cubes beneath the logo.
         if (ring_alpha <= 0.001) {
             gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
             v_normal = vec3(0.0, 0.0, 1.0);
@@ -572,7 +581,7 @@ void main() {
         float count = max(float(ring_count), 1.0);
         float base_u = idx / count;
         float u = fract(base_u + time_sec * speed);
-        vec2 center = square_perimeter(u, half_extent) + vec2(0.0, -0.40);
+        vec2 center = square_perimeter(u, half_extent) + vec2(0.0, -0.34);
 
         float wave_u = fract(u - time_sec * (speed * 2.2));
         float head = pow(1.0 - wave_u, 2.2);
@@ -585,18 +594,18 @@ void main() {
         float ay = 0.65 + time_sec * 2.2 + idx * 0.42;
         mat3 R = rot_y(ay) * rot_x(ax);
 
-        world_p = vec3(center, 0.0) + (R * local_pos) * (base_half * scale);
+        world_p = vec3(center, 0.25) + (R * local_pos) * (base_half * scale);
         v_normal = normalize(R * local_nrm);
 
-        vec3 tail_col = vec3(0.18, 0.34, 0.54);
-        vec3 mid_col  = vec3(0.30, 0.80, 1.00);
-        vec3 head_col = vec3(0.78, 1.00, 0.94);
+        vec3 tail_col = vec3(0.32, 0.32, 0.35);
+        vec3 mid_col  = vec3(0.68, 0.68, 0.72);
+        vec3 head_col = vec3(1.00, 1.00, 1.00);
         vec3 col = mix(tail_col, mid_col, smoothstep(0.0, 0.62, head));
-        col = mix(col, head_col, smoothstep(0.55, 1.0, head) * 0.85 + corner_boost * 0.22);
-        float alpha = mix(0.45, 1.0, head) * pulse * ring_alpha * global_alpha;
+        col = mix(col, head_col, smoothstep(0.55, 1.0, head) * 0.9 + corner_boost * 0.18);
+        float alpha = mix(0.42, 1.0, head) * pulse * ring_alpha * global_alpha;
         v_color = vec4(col, alpha);
-    } else {
-        // Hero monumental "VOXOV" title card built from 2 layers x 71 3D voxel blocks.
+    } else if (inst_id < floor_start) {
+        // Stationary monumental 2-layer extruded 3D voxel "VOXOV" (no swinging).
         vec2 word_cells[71] = vec2[71](
         vec2(-14.0,3.0), vec2(-10.0,3.0), vec2(-14.0,2.0), vec2(-10.0,2.0), vec2(-14.0,1.0), vec2(-10.0,1.0),
         vec2(-14.0,0.0), vec2(-10.0,0.0), vec2(-14.0,-1.0), vec2(-10.0,-1.0), vec2(-13.0,-2.0), vec2(-11.0,-2.0),
@@ -611,56 +620,88 @@ void main() {
         vec2(10.0,2.0), vec2(14.0,2.0), vec2(10.0,1.0), vec2(14.0,1.0), vec2(10.0,0.0), vec2(14.0,0.0),
         vec2(10.0,-1.0), vec2(14.0,-1.0), vec2(11.0,-2.0), vec2(13.0,-2.0), vec2(12.0,-3.0)
         );
-        int local_wi = inst_id - ring_count;
-        int layer = local_wi / 71;          // 0 = bright front layer, 1 = deep backing layer
+        int local_wi = inst_id - word_start;
+        int layer = local_wi / 71;          // 0 = crisp white front, 1 = deep graphite back
         int wi = clamp(local_wi - layer * 71, 0, 70);
         vec2 cell = word_cells[wi];
 
-        // Scale to fit comfortably across desktop, ultrawide, and narrow screens.
         float fit = clamp(aspect / 1.55, 0.55, 1.0);
         float step = 0.074 * fit;
         float vox_xy = 0.0325 * fit;
-        float vox_z = 0.0340 * fit;
+        float vox_z = 0.0400 * fit;
 
-        // Cinematic, weighty 3D sway revealing thick extruded voxel sides & tops.
-        float sway_y = sin(time_sec * 0.72) * 0.22;
-        float tilt_x = 0.22 + cos(time_sec * 0.58) * 0.05;
-        mat3 R_word = rot_y(sway_y) * rot_x(tilt_x);
+        // Rock-solid architectural 3D tilt (stays completely fixed in place).
+        mat3 R_word = rot_x(0.24);
 
-        // Gentle traveling light & depth ripple sweeping across the letters.
-        float wave = 0.5 + 0.5 * sin(time_sec * 2.1 - cell.x * 0.24 + cell.y * 0.16);
-        float wave_peak = pow(wave, 3.2);
-        float z_ripple = wave_peak * 0.022 * fit;
-        float layer_z = (layer == 0) ? (0.034 * fit + z_ripple) : (-0.034 * fit + z_ripple * 0.55);
+        // Subtle surface sheen sweep only — zero positional wobble.
+        float sheen = 0.5 + 0.5 * sin(time_sec * 1.6 - cell.x * 0.26 + cell.y * 0.14);
+        float sheen_peak = pow(sheen, 4.0);
+        float layer_z = (layer == 0) ? (0.040 * fit) : (-0.040 * fit);
 
         vec3 cell_pos = vec3(cell.x * step, cell.y * step, layer_z);
-        vec3 block_dims = vec3(vox_xy, vox_xy, vox_z) * mix(0.98, 1.03, wave_peak);
-        vec3 vox_offset = local_pos * block_dims;
-
-        world_p = R_word * (cell_pos + vox_offset) + vec3(0.0, 0.16, 0.0);
+        vec3 block_dims = vec3(vox_xy, vox_xy, vox_z);
+        world_p = R_word * (cell_pos + local_pos * block_dims) + vec3(0.0, 0.22, 0.0);
         v_normal = normalize(R_word * local_nrm);
 
         float row_t = clamp((cell.y + 3.0) / 6.0, 0.0, 1.0);
         if (layer == 0) {
-            vec3 bot_col = vec3(0.62, 0.84, 0.98);
-            vec3 top_col = vec3(0.96, 0.99, 1.00);
-            vec3 glint_col = vec3(0.42, 0.90, 1.00);
+            vec3 bot_col = vec3(0.74, 0.75, 0.78);
+            vec3 top_col = vec3(0.98, 0.98, 1.00);
             vec3 col = mix(bot_col, top_col, row_t);
-            col = mix(col, glint_col, wave_peak * 0.34);
+            col = mix(col, vec3(1.0), sheen_peak * 0.30);
             v_color = vec4(col, global_alpha);
         } else {
-            vec3 back_bot = vec3(0.10, 0.24, 0.39);
-            vec3 back_top = vec3(0.20, 0.42, 0.62);
-            vec3 col = mix(back_bot, back_top, row_t);
-            v_color = vec4(col, global_alpha);
+            vec3 back_bot = vec3(0.14, 0.14, 0.16);
+            vec3 back_top = vec3(0.26, 0.26, 0.29);
+            v_color = vec4(mix(back_bot, back_top, row_t), global_alpha);
         }
+    } else if (inst_id < star_start) {
+        // 15x8 receding 3D perspective voxel floor underneath the title.
+        int fi = inst_id - floor_start;
+        int row = fi / 15;
+        int col = fi - row * 15;
+
+        float gx = (float(col) - 7.0) * 0.36;
+        // Slowly scroll depth rows toward the viewer for subtle 3D space motion.
+        float depth_span = 3.2;
+        float gz_raw = fract((float(row) / 8.0) - time_sec * 0.045);
+        float gz = 0.25 - gz_raw * depth_span;   // +0.25 (near) .. -2.95 (far)
+        float floor_y = -0.58;
+
+        float size_xy = 0.014;
+        float size_y = 0.0045;
+        world_p = vec3(gx, floor_y, gz) + local_pos * vec3(size_xy, size_y, size_xy);
+        v_normal = local_nrm;
+
+        float dist_fade = (1.0 - smoothstep(0.05, 0.98, gz_raw));
+        float side_fade = 1.0 - smoothstep(1.2, 2.7, abs(gx));
+        float alpha = dist_fade * side_fade * 0.58 * global_alpha;
+        vec3 node_col = mix(vec3(0.22, 0.22, 0.24), vec3(0.68, 0.68, 0.72), dist_fade);
+        v_color = vec4(node_col, alpha);
+    } else {
+        // 40 distant pinpoint 3D voxel stars drifting softly in deep black space.
+        int si = inst_id - star_start;
+        float idf = float(si) + 1.0;
+        float sx = (star_hash(idf * 1.37) * 2.0 - 1.0) * 2.8 * aspect * 0.6;
+        float sy = mix(-0.48, 0.98, star_hash(idf * 2.91));
+        float sz_raw = fract(star_hash(idf * 5.13) - time_sec * (0.012 + 0.018 * star_hash(idf * 7.7)));
+        float sz = -0.35 - sz_raw * 2.6;
+
+        float st_half = mix(0.004, 0.009, star_hash(idf * 9.3));
+        world_p = vec3(sx, sy, sz) + local_pos * st_half;
+        v_normal = local_nrm;
+
+        float twinkle = 0.65 + 0.35 * sin(time_sec * (1.2 + star_hash(idf * 3.1) * 2.5) + idf);
+        float depth_fade = 1.0 - smoothstep(0.0, 1.0, sz_raw);
+        float lum = mix(0.35, 0.92, depth_fade) * twinkle;
+        v_color = vec4(vec3(lum), depth_fade * 0.75 * global_alpha);
     }
 
     // Perspective projection with clean [0, 1] hardware depth range.
     const float cam_z = 2.10;
     float persp = cam_z / max(cam_z - world_p.z, 0.35);
     vec2 screen_p = world_p.xy * persp;
-    float depth_z = clamp(0.5 - world_p.z * 0.45, 0.0, 1.0);
+    float depth_z = clamp(0.5 - world_p.z * 0.16, 0.0, 1.0);
     gl_Position = vec4(screen_p.x / aspect, screen_p.y, depth_z, 1.0);
 }
 @end
@@ -673,27 +714,26 @@ out vec4 frag_color;
 
 void main() {
     vec3 n = normalize(v_normal);
-    vec3 key_dir = normalize(vec3(-0.42, 0.72, 0.62));
-    vec3 fill_dir = normalize(vec3(0.58, -0.30, 0.32));
-    vec3 rim_dir = normalize(vec3(0.0, 0.85, -0.52));
+    vec3 key_dir = normalize(vec3(-0.38, 0.74, 0.56));
+    vec3 fill_dir = normalize(vec3(0.55, -0.28, 0.32));
+    vec3 rim_dir = normalize(vec3(0.0, 0.82, -0.56));
     float key_ndl = max(dot(n, key_dir), 0.0);
     float fill_ndl = max(dot(n, fill_dir), 0.0);
     float rim_ndl = max(dot(n, rim_dir), 0.0);
 
-    // Rich 3-face value contrast + cool sky rim light for sculptural 3D blocks.
-    float shade = 0.34 + key_ndl * 0.72 + fill_ndl * 0.24 + rim_ndl * 0.18;
+    // Sculptural monochrome 3-face value contrast.
+    float shade = 0.32 + key_ndl * 0.74 + fill_ndl * 0.22 + rim_ndl * 0.16;
 
     vec3 half_v = normalize(key_dir + vec3(0.0, 0.0, 1.0));
-    float spec = pow(max(dot(n, half_v), 0.0), 22.0) * 0.28;
+    float spec = pow(max(dot(n, half_v), 0.0), 22.0) * 0.22;
 
     // Crisp voxel edge bevel so every individual block reads cleanly up close.
     vec2 edge_d = min(v_uv, 1.0 - v_uv);
     float min_edge = min(edge_d.x, edge_d.y);
     float face_fill = smoothstep(0.045, 0.13, min_edge);
-    float bevel = mix(0.74, 1.04, face_fill);
+    float bevel = mix(0.72, 1.04, face_fill);
 
-    // Subtle top-left catchlight edge for crafted voxel sheen.
-    float top_rim = step(0.88, v_uv.y) * 0.07;
+    float top_rim = step(0.88, v_uv.y) * 0.06;
 
     vec3 col = v_color.rgb * shade * bevel + vec3(spec + top_rim * v_color.a);
     frag_color = vec4(col, v_color.a);

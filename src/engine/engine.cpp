@@ -3876,18 +3876,24 @@ void Engine::refresh_overlay_text() {
   }
 
   if (touch_controls_visible_) {
-    append_screen_label(scene.debug_screen, "MENU", -0.92f, 0.86f, 0.0047f);
-    append_screen_label(scene.debug_screen, "GOD", 0.76f, 0.86f, 0.0047f,
-                        glm::vec3(1.0f, 0.85f, 0.4f));
-    append_screen_label(scene.debug_screen, "MOVE", -0.78f, -0.70f, 0.0062f);
-    append_screen_label(scene.debug_screen, "LOOK / DRAG", 0.26f, -0.70f,
-                        0.0054f);
-    append_touch_button_hint(scene.debug_screen, 0.71f, -0.59f, 0.93f, -0.77f,
-                             "JUMP");
-    append_touch_button_hint(scene.debug_screen, 0.46f, -0.59f, 0.68f, -0.77f,
-                             "RUN");
-    append_touch_button_hint(scene.debug_screen, 0.71f, -0.36f, 0.93f, -0.54f,
-                             "CROUCH");
+    const float w = ui.width();
+    const float h = ui.height();
+    const float short_edge = std::min(w, h);
+    const float btn = std::max(56.0f, short_edge * 0.135f);
+    const float gap = std::max(10.0f, short_edge * 0.022f);
+    auto touch_pill = [&](UiRect r, const std::string &lbl, const glm::vec3 &accent) {
+      ui.panel(r, accent, 1.0f);
+      ui.text_centered(lbl, r, 13.0f, ui.theme().text_primary);
+    };
+    touch_pill({gap, gap, btn * 1.15f, btn * 0.62f}, "MENU", ui.theme().panel_border);
+    touch_pill({w - gap - btn * 1.05f, gap, btn * 1.05f, btn * 0.62f}, "GOD",
+               ui.theme().accent);
+    touch_pill({gap, h - gap - btn, btn * 1.15f, btn}, "MOVE", ui.theme().panel_border);
+    const float rx = w - gap - btn;
+    const float by = h - gap - btn;
+    touch_pill({rx, by, btn, btn}, "JUMP", ui.theme().accent);
+    touch_pill({rx - btn - gap, by, btn, btn}, "RUN", ui.theme().panel_border);
+    touch_pill({rx, by - btn - gap, btn, btn}, "CROUCH", ui.theme().panel_border);
   }
 
   if (piloting_ship_) {
@@ -3946,6 +3952,9 @@ void Engine::refresh_overlay_text() {
   }
 
   if (!session_state_.devhud_enabled) {
+    if (touch_controls_visible_) {
+      return;
+    }
     const std::string hint = "ESC Menu   F3 Debug   1-7 / Wheel Blocks";
     const float hint_w = ui.measure_text_width(hint, 12.0f) + 24.0f;
     ui.panel({16.0f, ui.height() - 44.0f, hint_w, 28.0f},

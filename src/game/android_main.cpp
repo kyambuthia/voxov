@@ -7,6 +7,7 @@
 #include <android/configuration.h>
 #include <android/input.h>
 #include <android/log.h>
+#include <unistd.h>
 #include <android_native_app_glue.h>
 #include <EGL/egl.h>
 #include <jni.h>
@@ -489,6 +490,51 @@ public:
         update_surface();
         safe_area = query_android_safe_area(app, surface_state.surface);
         (void)safe_area;
+
+        // Extract bundled runtime assets (Boxman GLB, SpaceMono font, ships)
+        // and chdir into internalDataPath so Engine finds ./assets/... just like PC.
+        if (app->activity && app->activity->assetManager &&
+            app->activity->internalDataPath &&
+            app->activity->internalDataPath[0] != '\0') {
+            const std::filesystem::path data_root(app->activity->internalDataPath);
+            static constexpr const char *kBundledAssets[] = {
+                "models/player/boxman.glb",
+                "fonts/SpaceMono-Regular.ttf",
+                "fonts/IBMPlexMono-Regular.ttf",
+                "models/ships/shrike.vox",
+                "models/ships/shrike.json",
+                "models/ships/courier.vox",
+                "models/ships/courier.json",
+            };
+            size_t extracted_count = 0;
+            for (const char *rel : kBundledAssets) {
+                AAsset *asset = AAssetManager_open(
+                    app->activity->assetManager, rel, AASSET_MODE_STREAMING);
+                if (!asset) {
+                    __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                                        "Missing APK asset: %s", rel);
+                    continue;
+                }
+                const off_t len = AAsset_getLength(asset);
+                if (len > 0) {
+                    std::vector<uint8_t> buf(static_cast<size_t>(len));
+                    const int read_bytes = AAsset_read(asset, buf.data(), buf.size());
+                    if (read_bytes == len) {
+                        const std::filesystem::path dst = data_root / "assets" / rel;
+                        if (platform_services.write_binary_file(dst, buf.data(), buf.size())) {
+                            ++extracted_count;
+                        }
+                    }
+                }
+                AAsset_close(asset);
+            }
+            chdir(app->activity->internalDataPath);
+            __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                                "Extracted %zu/%zu assets into %s/assets",
+                                extracted_count,
+                                sizeof(kBundledAssets) / sizeof(kBundledAssets[0]),
+                                app->activity->internalDataPath);
+        }
 
         GameRuntimeInitParams params{};
         params.platform = RuntimePlatform::Android;

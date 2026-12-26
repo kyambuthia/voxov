@@ -359,4 +359,10 @@ private:
   uint32_t pending_block_place_sfx_ = 0;
   uint8_t pending_footstep_material_sfx_ = 0;
   double footstep_sfx_timer_ = 0.0;
+
+  // Startup loading overlay with GPU-instanced square-line animation.
+  bool loading_active_ = false;
+  float loading_elapsed_ = 0.0f;
+  float loading_duration_ = 2.6f;
+  float loading_alpha() const;
 };

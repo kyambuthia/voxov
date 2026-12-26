@@ -68,6 +68,8 @@ private:
     bool debug_xray_toggle_ = false;
     bool debug_collision_only_toggle_ = false;
     bool debug_freeze_toggle_ = false;
+    glm::vec2 touch_cursor_pos_{0.0f};
+    bool touch_tap_pressed_ = false;
 };
 
 class AndroidRuntimePlatformAdapter : public IRuntimePlatformAdapter {

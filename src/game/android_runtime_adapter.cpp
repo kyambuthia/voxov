@@ -11,7 +11,10 @@ GameRuntimeInputFrame AndroidRuntimeInputAdapter::poll_input() {
     sync_backend_buttons();
     GameRuntimeInputFrame frame{};
     frame.primary = input_backend_.poll();
+    frame.primary.cursor_position = touch_cursor_pos_;
+    frame.primary.ui_left_click_pressed = touch_tap_pressed_;
     frame.touch_mode = true;
+    touch_tap_pressed_ = false;
     menu_toggle_ = false;
     menu_up_ = false;
     menu_down_ = false;
@@ -75,6 +78,9 @@ int32_t AndroidRuntimeInputAdapter::handle_input(AInputEvent *event) {
         state->id = AMotionEvent_getPointerId(event, index);
         state->start_x = state->prev_x = AMotionEvent_getX(event, index);
         state->start_y = state->prev_y = AMotionEvent_getY(event, index);
+        const float dpi = std::max(1.0f, surface_state_.surface.dpi_scale);
+        touch_cursor_pos_ = glm::vec2(state->start_x / dpi, state->start_y / dpi);
+        touch_tap_pressed_ = true;
 
         switch (classify(state->start_x, state->start_y)) {
         case PointerZone::Jump:

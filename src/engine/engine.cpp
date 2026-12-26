@@ -348,8 +348,11 @@ bool Engine::init(const EngineRuntimeOptions &options) {
        std::getenv("VOXOV_CAPTURE_FLIGHT") != nullptr);
   loading_preview_ = loading_preview;
   loading_active_ = loading_preview || !skip_loading;
+  title_state_ = loading_active_ ? TitleCardState::Loading : TitleCardState::Off;
   loading_elapsed_ = 0.0f;
-  loading_duration_ = 2.6f;
+  loading_duration_ = 2.2f;
+  title_fade_elapsed_ = 0.0f;
+  title_play_clicked_ = false;
   session_state_.selected_character = GuiMenu::Character::Humanoid;
   third_person_camera_initialized_ = false;
   third_person_distance_ = 4.5f;
@@ -706,19 +709,30 @@ void Engine::tick(double frame_dt,
   });
 
   if (loading_active_) {
-    // Clamp dt so a cold-start frame hitch does not skip past the animation.
-    loading_elapsed_ += static_cast<float>(std::clamp(frame_dt, 0.0, 0.05));
+    // Clamp dt so a cold-start frame hitch does not skip past the intro.
+    const float clamped_dt = static_cast<float>(std::clamp(frame_dt, 0.0, 0.05));
+    loading_elapsed_ += clamped_dt;
     if (!loading_preview_) {
-      const bool skip_pressed =
+      const bool start_pressed =
+          title_play_clicked_ ||
           input_frame.primary.jump_pressed ||
-          input_frame.primary.menu_select_pressed ||
-          input_frame.primary.menu_toggle_pressed ||
-          input_frame.primary.ui_left_click_pressed;
-      if (skip_pressed && loading_elapsed_ > 0.25f) {
-        loading_elapsed_ = std::max(loading_elapsed_, loading_duration_ - 0.35f);
-      }
-      if (loading_elapsed_ >= loading_duration_) {
-        loading_active_ = false;
+          input_frame.primary.menu_select_pressed;
+      title_play_clicked_ = false;
+      if (title_state_ == TitleCardState::Loading) {
+        if (loading_elapsed_ >= loading_duration_) {
+          title_state_ = TitleCardState::Ready;
+        }
+      } else if (title_state_ == TitleCardState::Ready) {
+        if (start_pressed) {
+          title_state_ = TitleCardState::FadingOut;
+          title_fade_elapsed_ = 0.0f;
+        }
+      } else if (title_state_ == TitleCardState::FadingOut) {
+        title_fade_elapsed_ += clamped_dt;
+        if (title_fade_elapsed_ >= 0.45f) {
+          title_state_ = TitleCardState::Off;
+          loading_active_ = false;
+        }
       }
     }
   }
@@ -2458,19 +2472,31 @@ float Engine::loading_alpha() const {
   if (!loading_active_) {
     return 0.0f;
   }
+  if (loading_preview_ || title_state_ == TitleCardState::Loading ||
+      title_state_ == TitleCardState::Ready) {
+    return 1.0f;
+  }
+  constexpr float kFadeOutSeconds = 0.45f;
+  const float t = std::clamp(1.0f - title_fade_elapsed_ / kFadeOutSeconds, 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+float Engine::loading_ring_alpha() const {
+  if (!loading_active_) {
+    return 0.0f;
+  }
   if (loading_preview_) {
     return 1.0f;
   }
-  constexpr float kFadeOutSeconds = 0.50f;
-  const float remaining = loading_duration_ - loading_elapsed_;
-  if (remaining <= 0.0f) {
-    return 0.0f;
+  if (title_state_ == TitleCardState::Loading) {
+    constexpr float kFade = 0.35f;
+    const float remaining = loading_duration_ - loading_elapsed_;
+    if (remaining < kFade) {
+      return std::clamp(remaining / kFade, 0.0f, 1.0f);
+    }
+    return 1.0f;
   }
-  if (remaining < kFadeOutSeconds) {
-    const float t = std::clamp(remaining / kFadeOutSeconds, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-  }
-  return 1.0f;
+  return 0.0f;
 }
 
 RenderFrameContext Engine::build_render_context(double frame_dt,
@@ -2492,11 +2518,12 @@ RenderFrameContext Engine::build_render_context(double frame_dt,
   ctx.loading.active = loading_active_;
   ctx.loading.time_seconds = loading_elapsed_;
   ctx.loading.alpha = loading_alpha();
-  ctx.loading.instance_count = 28;
-  ctx.loading.word_voxel_count = 71;
-  ctx.loading.half_extent_y = 0.23f;
-  ctx.loading.square_half_size_y = 0.0125f;
-  ctx.loading.speed = 0.16f;
+  ctx.loading.ring_alpha = loading_ring_alpha();
+  ctx.loading.instance_count = 20;
+  ctx.loading.word_voxel_count = 142;
+  ctx.loading.half_extent_y = 0.095f;
+  ctx.loading.square_half_size_y = 0.0085f;
+  ctx.loading.speed = 0.24f;
 
   // ── Atmosphere uniforms for GPU ─────────────────────────────────────
   // WHY camera-relative: terrain vertices are stored as offsets from
@@ -3674,22 +3701,58 @@ void Engine::refresh_overlay_text() {
 
   if (loading_active_) {
     const float alpha = loading_alpha();
-    const float bg_alpha = loading_preview_ ? 1.0f : 0.96f * alpha;
-    // Deep atmospheric backdrop (solid in standalone preview mode).
-    const glm::vec3 bg_col(0.025f, 0.038f, 0.062f);
-    ui.rect({0.0f, 0.0f, ui.width(), ui.height()}, bg_col, bg_alpha);
+    const float ring_a = loading_ring_alpha();
+    const float w = ui.width();
+    const float h = ui.height();
+    const float cx = w * 0.5f;
+    const float cy = h * 0.5f;
 
-    // Compact status below the floating 3D cube square ("VOXOV" is 3D voxels).
-    constexpr float kHalfExtentY = 0.23f;
-    const float half_px = kHalfExtentY * 0.5f * ui.height();
-    const float cx = ui.width() * 0.5f;
-    const float cy = ui.height() * 0.5f;
-    const int dot_count = static_cast<int>(loading_elapsed_ * 3.0f) % 4;
-    const std::string label =
-        std::string("LOADING") + std::string(static_cast<size_t>(dot_count), '.');
-    const UiRect label_rect{cx - 120.0f, cy + half_px + 28.0f, 240.0f, 20.0f};
-    ui.text_centered(label, label_rect, 15.0f,
-                     glm::mix(bg_col, ui.theme().text_muted, alpha));
+    // Rich cosmic-twilight vertical gradient backdrop for the hero title card.
+    const glm::vec3 zenith(0.024f, 0.044f, 0.082f);
+    const glm::vec3 mid(0.042f, 0.086f, 0.148f);
+    const glm::vec3 base(0.020f, 0.036f, 0.066f);
+    constexpr int kBands = 18;
+    const float band_h = h / static_cast<float>(kBands) + 1.0f;
+    for (int i = 0; i < kBands; ++i) {
+      const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(kBands);
+      const glm::vec3 col = (t < 0.45f)
+          ? glm::mix(zenith, mid, t / 0.45f)
+          : glm::mix(mid, base, (t - 0.45f) / 0.55f);
+      ui.rect({0.0f, static_cast<float>(i) * (h / static_cast<float>(kBands)),
+               w, band_h}, col, alpha);
+    }
+
+    // Lower zone: either the compact tumbling-cube loading indicator (Loading /
+    // Preview mode) or a clean PLAY button (Ready state).
+    const float lower_cy = cy + 0.40f * 0.5f * h;
+    if (title_state_ == TitleCardState::Loading || loading_preview_) {
+      const float half_px = 0.095f * 0.5f * h;
+      const int dot_count = static_cast<int>(loading_elapsed_ * 3.0f) % 4;
+      const std::string label =
+          std::string("LOADING") + std::string(static_cast<size_t>(dot_count), '.');
+      const UiRect label_rect{cx - 120.0f, lower_cy + half_px + 20.0f, 240.0f, 20.0f};
+      ui.text_centered(label, label_rect, 15.0f,
+                       glm::mix(base, ui.theme().text_muted, alpha * ring_a));
+    } else if (title_state_ == TitleCardState::Ready) {
+      const float btn_w = std::min(220.0f, std::max(160.0f, w * 0.18f));
+      const float btn_h = 46.0f;
+      const UiRect play_rect{cx - btn_w * 0.5f, lower_cy - btn_h * 0.5f, btn_w, btn_h};
+      const bool play_hovered = ui.hovered(play_rect);
+      const glm::vec3 border_col = play_hovered ? ui.theme().accent_alt : ui.theme().accent;
+      const glm::vec3 fill_col = play_hovered ? ui.theme().btn_hover : ui.theme().btn_selected;
+      ui.rect(play_rect, border_col, 0.92f * alpha);
+      ui.rect({play_rect.x + 1.5f, play_rect.y + 1.5f,
+               play_rect.w - 3.0f, play_rect.h - 3.0f},
+              fill_col, 0.92f * alpha);
+      ui.text_centered("PLAY", play_rect, 17.0f,
+                       glm::mix(base, ui.theme().text_primary, alpha));
+      if (play_hovered && ui.clicked()) {
+        title_play_clicked_ = true;
+      }
+      const UiRect hint_rect{cx - 220.0f, lower_cy + btn_h * 0.5f + 22.0f, 440.0f, 18.0f};
+      ui.text_centered("ENTER / SPACE / CLICK TO PLAY", hint_rect, 13.0f,
+                       glm::mix(base, ui.theme().text_muted, alpha));
+    }
     return;
   }
 

@@ -360,10 +360,20 @@ private:
   uint8_t pending_footstep_material_sfx_ = 0;
   double footstep_sfx_timer_ = 0.0;
 
-  // Startup loading overlay with GPU-instanced 3D cube-line animation.
+  // Title card & startup loading overlay with GPU-instanced 3D voxel logo.
+  enum class TitleCardState {
+    Off = 0,
+    Loading = 1,
+    Ready = 2,
+    FadingOut = 3,
+  };
+  TitleCardState title_state_ = TitleCardState::Off;
   bool loading_active_ = false;
   bool loading_preview_ = false;
   float loading_elapsed_ = 0.0f;
-  float loading_duration_ = 2.6f;
+  float loading_duration_ = 2.2f;
+  float title_fade_elapsed_ = 0.0f;
+  bool title_play_clicked_ = false;
   float loading_alpha() const;
+  float loading_ring_alpha() const;
 };

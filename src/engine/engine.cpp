@@ -2493,8 +2493,9 @@ RenderFrameContext Engine::build_render_context(double frame_dt,
   ctx.loading.time_seconds = loading_elapsed_;
   ctx.loading.alpha = loading_alpha();
   ctx.loading.instance_count = 28;
-  ctx.loading.half_extent_y = 0.18f;
-  ctx.loading.square_half_size_y = 0.012f;
+  ctx.loading.word_voxel_count = 71;
+  ctx.loading.half_extent_y = 0.23f;
+  ctx.loading.square_half_size_y = 0.0125f;
   ctx.loading.speed = 0.16f;
 
   // ── Atmosphere uniforms for GPU ─────────────────────────────────────
@@ -3678,21 +3679,15 @@ void Engine::refresh_overlay_text() {
     const glm::vec3 bg_col(0.025f, 0.038f, 0.062f);
     ui.rect({0.0f, 0.0f, ui.width(), ui.height()}, bg_col, bg_alpha);
 
-    // Wordmark centered inside the floating 3D cube square and status below.
-    constexpr float kHalfExtentY = 0.18f;
+    // Compact status below the floating 3D cube square ("VOXOV" is 3D voxels).
+    constexpr float kHalfExtentY = 0.23f;
     const float half_px = kHalfExtentY * 0.5f * ui.height();
-    const float side_px = half_px * 2.0f;
     const float cx = ui.width() * 0.5f;
     const float cy = ui.height() * 0.5f;
-    const float x0 = cx - half_px;
-    const float y0 = cy - half_px;
-
-    ui.text_centered("VOXOV", {x0, y0, side_px, side_px}, 22.0f,
-                     glm::mix(bg_col, ui.theme().text_primary, alpha));
     const int dot_count = static_cast<int>(loading_elapsed_ * 3.0f) % 4;
     const std::string label =
         std::string("LOADING") + std::string(static_cast<size_t>(dot_count), '.');
-    const UiRect label_rect{cx - 120.0f, y0 + side_px + 28.0f, 240.0f, 20.0f};
+    const UiRect label_rect{cx - 120.0f, cy + half_px + 28.0f, 240.0f, 20.0f};
     ui.text_centered(label, label_rect, 15.0f,
                      glm::mix(bg_col, ui.theme().text_muted, alpha));
     return;

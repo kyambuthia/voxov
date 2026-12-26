@@ -457,12 +457,13 @@ void main() {
 
 
 // GPU-instanced loading indicator: 3D tumbling voxel cubes traveling along a
-// crisp hollow square perimeter. No vertex buffer is bound; each instance
-// emits a 36-vertex cube (6 outward CCW faces) positioned by gl_InstanceIndex.
+// hollow square perimeter + tiny 3D voxel cubes spelling "VOXOV" at the center.
+// No vertex buffer is bound; each instance emits a 36-vertex cube (6 outward
+// CCW faces) positioned by gl_InstanceIndex.
 @vs loading_vs
 layout(binding=0) uniform loading_vs_params {
-    vec4 loading_params0; // x=aspect_ratio, y=time_sec, z=alpha, w=instance_count
-    vec4 loading_params1; // x=half_extent_y, y=cube_half_size_y, z=speed, w=unused
+    vec4 loading_params0; // x=aspect_ratio, y=time_sec, z=alpha, w=ring_count
+    vec4 loading_params1; // x=half_extent_y, y=cube_half_size_y, z=speed, w=word_count
 };
 
 out vec2 v_uv;
@@ -503,27 +504,13 @@ void main() {
     float aspect = max(loading_params0.x, 0.01);
     float time_sec = loading_params0.y;
     float global_alpha = clamp(loading_params0.z, 0.0, 1.0);
-    float count = max(loading_params0.w, 1.0);
+    int ring_count = max(int(loading_params0.w + 0.5), 1);
 
     float half_extent = loading_params1.x;
     float base_half = loading_params1.y;
     float speed = loading_params1.z;
 
-    float idx = float(gl_InstanceIndex);
-    float base_u = idx / count;
-    // Physically move every cube instance clockwise along the square line.
-    float u = fract(base_u + time_sec * speed);
-    vec2 center = square_perimeter(u, half_extent);
-
-    // Secondary chase wave so motion has a crisp leading head and fading tail.
-    float wave_u = fract(u - time_sec * (speed * 2.4));
-    float head = pow(1.0 - wave_u, 2.2);
-    float pulse = 0.78 + 0.22 * sin(time_sec * 3.8 + idx * 0.45);
-    float corner_dist = min(min(abs(fract(u * 4.0)), abs(1.0 - fract(u * 4.0))), 1.0);
-    float corner_boost = 1.0 - smoothstep(0.0, 0.14, corner_dist);
-
-    float scale = mix(0.68, 1.38, head) * mix(0.95, 1.10, corner_boost);
-
+    int inst_id = int(gl_InstanceIndex);
     int vid = int(gl_VertexIndex);
     int face = vid / 6;
     int corner_id = vid - face * 6;
@@ -570,27 +557,83 @@ void main() {
         local_nrm = vec3(0.0, -1.0, 0.0);
     }
 
-    // Continuous 3D tumble per cube, biased so 3 faces read clearly at all times.
-    float ax = 0.58 + sin(time_sec * 1.9 + idx * 0.55) * 0.48 + time_sec * 1.25;
-    float ay = 0.65 + time_sec * 2.1 + idx * 0.42;
-    mat3 R = rot_y(ay) * rot_x(ax);
+    vec3 world_p = vec3(0.0);
+    if (inst_id < ring_count) {
+        // Outer square ring of tumbling 3D cubes.
+        float idx = float(inst_id);
+        float count = float(ring_count);
+        float base_u = idx / count;
+        float u = fract(base_u + time_sec * speed);
+        vec2 center = square_perimeter(u, half_extent);
 
-    vec3 world_p = vec3(center, 0.0) + (R * local_pos) * (base_half * scale);
-    v_normal = normalize(R * local_nrm);
+        float wave_u = fract(u - time_sec * (speed * 2.4));
+        float head = pow(1.0 - wave_u, 2.2);
+        float pulse = 0.78 + 0.22 * sin(time_sec * 3.8 + idx * 0.45);
+        float corner_dist = min(min(abs(fract(u * 4.0)), abs(1.0 - fract(u * 4.0))), 1.0);
+        float corner_boost = 1.0 - smoothstep(0.0, 0.14, corner_dist);
+
+        float scale = mix(0.68, 1.38, head) * mix(0.95, 1.10, corner_boost);
+        float ax = 0.58 + sin(time_sec * 1.9 + idx * 0.55) * 0.48 + time_sec * 1.25;
+        float ay = 0.65 + time_sec * 2.1 + idx * 0.42;
+        mat3 R = rot_y(ay) * rot_x(ax);
+
+        world_p = vec3(center, 0.0) + (R * local_pos) * (base_half * scale);
+        v_normal = normalize(R * local_nrm);
+
+        vec3 tail_col = vec3(0.18, 0.34, 0.52);
+        vec3 mid_col  = vec3(0.30, 0.80, 1.00);
+        vec3 head_col = vec3(0.78, 1.00, 0.94);
+        vec3 col = mix(tail_col, mid_col, smoothstep(0.0, 0.62, head));
+        col = mix(col, head_col, smoothstep(0.55, 1.0, head) * 0.85 + corner_boost * 0.22);
+        float alpha = mix(0.45, 1.0, head) * pulse * global_alpha;
+        v_color = vec4(col, alpha);
+    } else {
+        // Center "VOXOV" wordmark built from 71 tiny lit 3D voxel cubes.
+        vec2 word_cells[71] = vec2[71](
+        vec2(-14.0,3.0), vec2(-10.0,3.0), vec2(-14.0,2.0), vec2(-10.0,2.0), vec2(-14.0,1.0), vec2(-10.0,1.0),
+        vec2(-14.0,0.0), vec2(-10.0,0.0), vec2(-14.0,-1.0), vec2(-10.0,-1.0), vec2(-13.0,-2.0), vec2(-11.0,-2.0),
+        vec2(-12.0,-3.0), vec2(-7.0,3.0), vec2(-6.0,3.0), vec2(-5.0,3.0), vec2(-8.0,2.0), vec2(-4.0,2.0),
+        vec2(-8.0,1.0), vec2(-4.0,1.0), vec2(-8.0,0.0), vec2(-4.0,0.0), vec2(-8.0,-1.0), vec2(-4.0,-1.0),
+        vec2(-8.0,-2.0), vec2(-4.0,-2.0), vec2(-7.0,-3.0), vec2(-6.0,-3.0), vec2(-5.0,-3.0), vec2(-2.0,3.0),
+        vec2(2.0,3.0), vec2(-2.0,2.0), vec2(2.0,2.0), vec2(-1.0,1.0), vec2(1.0,1.0), vec2(0.0,0.0),
+        vec2(-1.0,-1.0), vec2(1.0,-1.0), vec2(-2.0,-2.0), vec2(2.0,-2.0), vec2(-2.0,-3.0), vec2(2.0,-3.0),
+        vec2(5.0,3.0), vec2(6.0,3.0), vec2(7.0,3.0), vec2(4.0,2.0), vec2(8.0,2.0), vec2(4.0,1.0),
+        vec2(8.0,1.0), vec2(4.0,0.0), vec2(8.0,0.0), vec2(4.0,-1.0), vec2(8.0,-1.0), vec2(4.0,-2.0),
+        vec2(8.0,-2.0), vec2(5.0,-3.0), vec2(6.0,-3.0), vec2(7.0,-3.0), vec2(10.0,3.0), vec2(14.0,3.0),
+        vec2(10.0,2.0), vec2(14.0,2.0), vec2(10.0,1.0), vec2(14.0,1.0), vec2(10.0,0.0), vec2(14.0,0.0),
+        vec2(10.0,-1.0), vec2(14.0,-1.0), vec2(11.0,-2.0), vec2(13.0,-2.0), vec2(12.0,-3.0)
+        );
+        int wi = clamp(inst_id - ring_count, 0, 70);
+        vec2 cell = word_cells[wi];
+
+        // Gentle 3D sway so every tiny voxel shows crisp lit top & side faces.
+        float step = 0.0112;
+        float vox_half = 0.0045;
+        float sway_y = sin(time_sec * 0.95) * 0.26;
+        float tilt_x = 0.28 + cos(time_sec * 0.72) * 0.08;
+        mat3 R_word = rot_y(sway_y) * rot_x(tilt_x);
+
+        // Subtle left-to-right shimmer wave and depth pop across the letters.
+        float wave = 0.5 + 0.5 * sin(time_sec * 3.0 - cell.x * 0.28 + cell.y * 0.20);
+        float wave_peak = pow(wave, 3.0);
+        float z_ripple = wave_peak * 0.006;
+
+        vec3 cell_center = R_word * vec3(cell.x * step, cell.y * step, z_ripple);
+        vec3 vox_offset = (R_word * local_pos) * (vox_half * mix(0.95, 1.08, wave_peak));
+        world_p = cell_center + vox_offset;
+        v_normal = normalize(R_word * local_nrm);
+
+        vec3 base_col = vec3(0.84, 0.92, 0.98);
+        vec3 accent_col = vec3(0.42, 0.88, 1.00);
+        vec3 col = mix(base_col, accent_col, wave_peak * 0.52);
+        v_color = vec4(col, global_alpha);
+    }
 
     // Local perspective projection so nearer faces expand naturally in 3D.
     const float cam_z = 1.65;
     float persp = cam_z / max(cam_z - world_p.z, 0.2);
     vec2 screen_p = world_p.xy * persp;
     gl_Position = vec4(screen_p.x / aspect, screen_p.y, 0.0, 1.0);
-
-    vec3 tail_col = vec3(0.18, 0.34, 0.52);
-    vec3 mid_col  = vec3(0.30, 0.80, 1.00);
-    vec3 head_col = vec3(0.78, 1.00, 0.94);
-    vec3 col = mix(tail_col, mid_col, smoothstep(0.0, 0.62, head));
-    col = mix(col, head_col, smoothstep(0.55, 1.0, head) * 0.85 + corner_boost * 0.22);
-    float alpha = mix(0.45, 1.0, head) * pulse * global_alpha;
-    v_color = vec4(col, alpha);
 }
 @end
 
@@ -612,7 +655,7 @@ void main() {
 
     // Crisp specular glint on faces tilted toward key light / viewer.
     vec3 half_v = normalize(key_dir + vec3(0.0, 0.0, 1.0));
-    float spec = pow(max(dot(n, half_v), 0.0), 18.0) * 0.32;
+    float spec = pow(max(dot(n, half_v), 0.0), 18.0) * 0.30;
 
     // Subtle voxel edge bevel so cube silhouettes and face creases pop.
     vec2 edge_d = min(v_uv, 1.0 - v_uv);

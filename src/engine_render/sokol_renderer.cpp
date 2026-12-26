@@ -1027,12 +1027,14 @@ void SokolRenderer::render_frame(const RenderFrameContext &ctx,
                     ctx.loading.half_extent_y,
                     ctx.loading.square_half_size_y,
                     ctx.loading.speed,
-                    0.0f),
+                    static_cast<float>(ctx.loading.word_voxel_count)),
             };
             const sg_range loading_vs_range = SG_RANGE(loading_params);
             sg_apply_pipeline(pipelines_.loading_squares);
             sg_apply_uniforms(0, &loading_vs_range);
-            sg_draw(0, 36, static_cast<int>(ctx.loading.instance_count));
+            const int total_instances = static_cast<int>(
+                ctx.loading.instance_count + ctx.loading.word_voxel_count);
+            sg_draw(0, 36, total_instances);
             ++draw_calls;
         }
     }

@@ -11,142 +11,160 @@ constexpr size_t J(SkeletonJoint joint) {
     return static_cast<size_t>(joint);
 }
 
+constexpr float kThighLen = 0.44f;
+constexpr float kShinLen = 0.42f;
+constexpr float kUpperArmLen = 0.30f;
+constexpr float kForeArmLen = 0.27f;
+
+// True forward kinematics for a leg: knee_bend >= 0 ALWAYS bends the shin backward
+// behind the knee (never hyperextends/inverts).
+void place_leg_fk(SkeletonPose &pose,
+                  SkeletonJoint hip_j,
+                  SkeletonJoint knee_j,
+                  SkeletonJoint foot_j,
+                  float hip_pitch_rad,
+                  float knee_bend_rad) {
+    const float kb = std::max(0.02f, knee_bend_rad);
+    const glm::vec3 hip = pose.local_joints[J(hip_j)];
+    const glm::vec3 knee = hip + glm::vec3(
+        0.0f,
+        -std::cos(hip_pitch_rad) * kThighLen,
+        std::sin(hip_pitch_rad) * kThighLen);
+    const float shin_ang = hip_pitch_rad - kb;
+    const glm::vec3 foot = knee + glm::vec3(
+        0.0f,
+        -std::cos(shin_ang) * kShinLen,
+        std::sin(shin_ang) * kShinLen);
+    pose.local_joints[J(knee_j)] = knee;
+    pose.local_joints[J(foot_j)] = foot;
+}
+
+// True forward kinematics for an arm: elbow_bend >= 0 ALWAYS bends the forearm
+// forward/upward at the elbow (never hyperextends backward).
+void place_arm_fk(SkeletonPose &pose,
+                  SkeletonJoint sh_j,
+                  SkeletonJoint el_j,
+                  SkeletonJoint ha_j,
+                  float side_sign,
+                  float shoulder_pitch_rad,
+                  float elbow_bend_rad,
+                  float splay_out_rad = 0.14f) {
+    const float eb = std::max(0.04f, elbow_bend_rad);
+    const glm::vec3 sh = pose.local_joints[J(sh_j)];
+    const float out_x = side_sign * std::sin(splay_out_rad) * kUpperArmLen;
+    const float cy = -std::cos(shoulder_pitch_rad) * std::cos(splay_out_rad) * kUpperArmLen;
+    const float cz = std::sin(shoulder_pitch_rad) * kUpperArmLen;
+    const glm::vec3 elbow = sh + glm::vec3(out_x, cy, cz);
+    const float fore_ang = shoulder_pitch_rad + eb;
+    const glm::vec3 hand = elbow + glm::vec3(
+        side_sign * 0.02f,
+        -std::cos(fore_ang) * kForeArmLen,
+        std::sin(fore_ang) * kForeArmLen);
+    pose.local_joints[J(el_j)] = elbow;
+    pose.local_joints[J(ha_j)] = hand;
+}
+
 void apply_standing_pose(SkeletonPose &pose) {
-    pose.local_joints[J(SkeletonJoint::Pelvis)] = glm::vec3(0.0f, 0.95f, 0.0f);
-    pose.local_joints[J(SkeletonJoint::Spine)] = glm::vec3(0.0f, 1.20f, 0.01f);
-    pose.local_joints[J(SkeletonJoint::Chest)] = glm::vec3(0.0f, 1.45f, 0.03f);
-    pose.local_joints[J(SkeletonJoint::Head)] = glm::vec3(0.0f, 1.82f, 0.06f);
+    pose.local_joints[J(SkeletonJoint::Pelvis)] = glm::vec3(0.0f, 0.94f, 0.0f);
+    pose.local_joints[J(SkeletonJoint::Spine)]  = glm::vec3(0.0f, 1.19f, 0.0f);
+    pose.local_joints[J(SkeletonJoint::Chest)]  = glm::vec3(0.0f, 1.44f, 0.01f);
+    pose.local_joints[J(SkeletonJoint::Head)]   = glm::vec3(0.0f, 1.77f, 0.01f);
 
-    pose.local_joints[J(SkeletonJoint::ShoulderL)] = glm::vec3(-0.28f, 1.44f, 0.03f);
-    pose.local_joints[J(SkeletonJoint::ElbowL)] = glm::vec3(-0.47f, 1.18f, -0.03f);
-    pose.local_joints[J(SkeletonJoint::HandL)] = glm::vec3(-0.56f, 0.96f, 0.07f);
+    pose.local_joints[J(SkeletonJoint::ShoulderL)] = glm::vec3(-0.27f, 1.42f, 0.01f);
+    pose.local_joints[J(SkeletonJoint::ShoulderR)] = glm::vec3( 0.27f, 1.42f, 0.01f);
+    pose.local_joints[J(SkeletonJoint::HipL)]      = glm::vec3(-0.15f, 0.94f, 0.0f);
+    pose.local_joints[J(SkeletonJoint::HipR)]      = glm::vec3( 0.15f, 0.94f, 0.0f);
 
-    pose.local_joints[J(SkeletonJoint::ShoulderR)] = glm::vec3(0.28f, 1.44f, 0.03f);
-    pose.local_joints[J(SkeletonJoint::ElbowR)] = glm::vec3(0.47f, 1.18f, -0.03f);
-    pose.local_joints[J(SkeletonJoint::HandR)] = glm::vec3(0.56f, 0.96f, 0.07f);
-
-    pose.local_joints[J(SkeletonJoint::HipL)] = glm::vec3(-0.18f, 0.95f, 0.0f);
-    pose.local_joints[J(SkeletonJoint::KneeL)] = glm::vec3(-0.18f, 0.52f, 0.0f);
-    pose.local_joints[J(SkeletonJoint::FootL)] = glm::vec3(-0.18f, 0.10f, 0.06f);
-
-    pose.local_joints[J(SkeletonJoint::HipR)] = glm::vec3(0.18f, 0.95f, 0.0f);
-    pose.local_joints[J(SkeletonJoint::KneeR)] = glm::vec3(0.18f, 0.52f, 0.0f);
-    pose.local_joints[J(SkeletonJoint::FootR)] = glm::vec3(0.18f, 0.10f, 0.06f);
+    // Relaxed athletic stance: slight natural knee & elbow bend (never locked/inverted).
+    place_arm_fk(pose, SkeletonJoint::ShoulderL, SkeletonJoint::ElbowL, SkeletonJoint::HandL, -1.0f, 0.02f, 0.22f, 0.16f);
+    place_arm_fk(pose, SkeletonJoint::ShoulderR, SkeletonJoint::ElbowR, SkeletonJoint::HandR,  1.0f, 0.02f, 0.22f, 0.16f);
+    place_leg_fk(pose, SkeletonJoint::HipL, SkeletonJoint::KneeL, SkeletonJoint::FootL, 0.06f, 0.10f);
+    place_leg_fk(pose, SkeletonJoint::HipR, SkeletonJoint::KneeR, SkeletonJoint::FootR, 0.06f, 0.10f);
 }
 
 void apply_idle_motion(SkeletonPose &pose, float phase, float blend) {
     const float s = std::sin(phase);
     const float c = std::cos(phase * 0.5f);
-    const float w = 0.2f + 0.8f * std::clamp(blend, 0.0f, 1.0f);
+    const float w = 0.25f + 0.75f * std::clamp(blend, 0.0f, 1.0f);
 
-    pose.local_joints[J(SkeletonJoint::Pelvis)].y += 0.012f * c * w;
-    pose.local_joints[J(SkeletonJoint::Pelvis)].x += 0.010f * s * w;
-    pose.local_joints[J(SkeletonJoint::Spine)].x += 0.016f * s * w;
-    pose.local_joints[J(SkeletonJoint::Chest)].x -= 0.018f * s * w;
-    pose.local_joints[J(SkeletonJoint::Head)].x -= 0.022f * s * w;
-    pose.local_joints[J(SkeletonJoint::Head)].y += 0.015f * c * w;
-    pose.local_joints[J(SkeletonJoint::Head)].z += 0.01f * std::sin(phase * 0.7f) * w;
+    pose.local_joints[J(SkeletonJoint::Pelvis)].y += 0.010f * c * w;
+    pose.local_joints[J(SkeletonJoint::Chest)].y  += 0.012f * c * w;
+    pose.local_joints[J(SkeletonJoint::Head)].y   += 0.014f * c * w;
+    pose.local_joints[J(SkeletonJoint::ShoulderL)].y += 0.012f * c * w;
+    pose.local_joints[J(SkeletonJoint::ShoulderR)].y += 0.012f * c * w;
 
-    pose.local_joints[J(SkeletonJoint::ElbowL)].x -= 0.01f * s * w;
-    pose.local_joints[J(SkeletonJoint::ElbowR)].x -= 0.01f * s * w;
-    pose.local_joints[J(SkeletonJoint::HandL)].z += 0.02f * std::sin(phase * 1.4f) * w;
-    pose.local_joints[J(SkeletonJoint::HandR)].z -= 0.02f * std::sin(phase * 1.4f) * w;
+    place_arm_fk(pose, SkeletonJoint::ShoulderL, SkeletonJoint::ElbowL, SkeletonJoint::HandL,
+                 -1.0f, 0.03f + 0.05f * s * w, 0.24f + 0.06f * c * w, 0.16f);
+    place_arm_fk(pose, SkeletonJoint::ShoulderR, SkeletonJoint::ElbowR, SkeletonJoint::HandR,
+                  1.0f, 0.03f - 0.05f * s * w, 0.24f + 0.06f * c * w, 0.16f);
+    place_leg_fk(pose, SkeletonJoint::HipL, SkeletonJoint::KneeL, SkeletonJoint::FootL,
+                 0.06f + 0.02f * c * w, 0.10f + 0.03f * c * w);
+    place_leg_fk(pose, SkeletonJoint::HipR, SkeletonJoint::KneeR, SkeletonJoint::FootR,
+                 0.06f + 0.02f * c * w, 0.10f + 0.03f * c * w);
 }
 
 void apply_walk_or_run(SkeletonPose &pose, float phase, float stride_scale) {
     const float s = std::sin(phase);
     const float c = std::cos(phase);
-    const float s2 = std::sin(phase * 2.0f);
-    const float c2 = std::cos(phase * 2.0f);
-    const float stride = 0.24f * stride_scale;
-    const float lift = 0.14f * stride_scale;
-    const float arm = 0.24f * stride_scale;
-    const float sway = 0.048f * stride_scale;
-    const float twist = 0.07f * stride_scale;
-    const float drop_l = std::max(0.0f, -s);
-    const float drop_r = std::max(0.0f, s);
+    const float is_run = std::clamp((stride_scale - 0.95f) / 0.45f, 0.0f, 1.0f);
 
-    pose.local_joints[J(SkeletonJoint::Pelvis)].x += sway * s;
-    pose.local_joints[J(SkeletonJoint::Pelvis)].y -= 0.028f * std::fabs(s);
-    pose.local_joints[J(SkeletonJoint::Pelvis)].z += 0.022f * c;
-    pose.local_joints[J(SkeletonJoint::Spine)].x -= sway * 0.45f * s;
-    pose.local_joints[J(SkeletonJoint::Chest)].x -= sway * 0.8f * s;
-    pose.local_joints[J(SkeletonJoint::Chest)].z += twist * s;
-    pose.local_joints[J(SkeletonJoint::Head)].x -= sway * 1.0f * s;
-    pose.local_joints[J(SkeletonJoint::Head)].z += twist * 0.6f * s;
-    pose.local_joints[J(SkeletonJoint::Head)].y += 0.009f * c2;
+    const float hip_amp   = glm::mix(0.52f, 0.88f, is_run);
+    const float sh_amp    = glm::mix(0.46f, 0.84f, is_run);
+    const float bounce    = glm::mix(0.035f, 0.075f, is_run) * std::fabs(c);
+    const float lean_z    = glm::mix(0.03f, 0.11f, is_run);
 
-    pose.local_joints[J(SkeletonJoint::HipL)].x += sway * 0.7f * s;
-    pose.local_joints[J(SkeletonJoint::HipR)].x -= sway * 0.7f * s;
-    pose.local_joints[J(SkeletonJoint::HipL)].z += 0.045f * s;
-    pose.local_joints[J(SkeletonJoint::HipR)].z -= 0.045f * s;
-    pose.local_joints[J(SkeletonJoint::ShoulderL)].x -= sway * 0.95f * s;
-    pose.local_joints[J(SkeletonJoint::ShoulderR)].x += sway * 0.95f * s;
-    pose.local_joints[J(SkeletonJoint::ShoulderL)].z -= 0.04f * s;
-    pose.local_joints[J(SkeletonJoint::ShoulderR)].z += 0.04f * s;
+    pose.local_joints[J(SkeletonJoint::Pelvis)].y += bounce - 0.03f;
+    pose.local_joints[J(SkeletonJoint::Spine)].z  += lean_z * 0.55f;
+    pose.local_joints[J(SkeletonJoint::Chest)].z  += lean_z;
+    pose.local_joints[J(SkeletonJoint::Chest)].y  += bounce;
+    pose.local_joints[J(SkeletonJoint::Head)].z   += lean_z * 1.1f;
+    pose.local_joints[J(SkeletonJoint::Head)].y   += bounce;
+    pose.local_joints[J(SkeletonJoint::ShoulderL)].z += lean_z;
+    pose.local_joints[J(SkeletonJoint::ShoulderR)].z += lean_z;
+    pose.local_joints[J(SkeletonJoint::ShoulderL)].y += bounce;
+    pose.local_joints[J(SkeletonJoint::ShoulderR)].y += bounce;
+    pose.local_joints[J(SkeletonJoint::HipL)].y += bounce - 0.03f;
+    pose.local_joints[J(SkeletonJoint::HipR)].y += bounce - 0.03f;
 
-    pose.local_joints[J(SkeletonJoint::FootL)].z += stride * s;
-    pose.local_joints[J(SkeletonJoint::FootR)].z -= stride * s;
-    pose.local_joints[J(SkeletonJoint::FootL)].y += drop_l * lift;
-    pose.local_joints[J(SkeletonJoint::FootR)].y += drop_r * lift;
-    pose.local_joints[J(SkeletonJoint::FootL)].x += sway * 0.45f * s;
-    pose.local_joints[J(SkeletonJoint::FootR)].x -= sway * 0.45f * s;
+    // Legs: knee bends naturally back during swing-through (c > 0 / c < 0) and push-off.
+    const float l_hip = hip_amp * s + 0.08f;
+    const float r_hip = -hip_amp * s + 0.08f;
+    const float l_swing = std::max(0.0f, c);
+    const float r_swing = std::max(0.0f, -c);
+    const float l_knee = glm::mix(0.18f, 0.42f, is_run) + glm::mix(0.62f, 1.10f, is_run) * l_swing;
+    const float r_knee = glm::mix(0.18f, 0.42f, is_run) + glm::mix(0.62f, 1.10f, is_run) * r_swing;
 
-    pose.local_joints[J(SkeletonJoint::KneeL)].z += (0.155f + 0.025f * c) * s;
-    pose.local_joints[J(SkeletonJoint::KneeR)].z -= (0.155f + 0.025f * c) * s;
-    pose.local_joints[J(SkeletonJoint::KneeL)].y += drop_l * (lift * 0.95f);
-    pose.local_joints[J(SkeletonJoint::KneeR)].y += drop_r * (lift * 0.95f);
-    pose.local_joints[J(SkeletonJoint::KneeL)].x += sway * 0.35f * s;
-    pose.local_joints[J(SkeletonJoint::KneeR)].x -= sway * 0.35f * s;
+    place_leg_fk(pose, SkeletonJoint::HipL, SkeletonJoint::KneeL, SkeletonJoint::FootL, l_hip, l_knee);
+    place_leg_fk(pose, SkeletonJoint::HipR, SkeletonJoint::KneeR, SkeletonJoint::FootR, r_hip, r_knee);
 
-    pose.local_joints[J(SkeletonJoint::HandL)].z -= arm * s;
-    pose.local_joints[J(SkeletonJoint::HandR)].z += arm * s;
-    pose.local_joints[J(SkeletonJoint::HandL)].y += 0.055f * drop_r;
-    pose.local_joints[J(SkeletonJoint::HandR)].y += 0.055f * drop_l;
-    pose.local_joints[J(SkeletonJoint::HandL)].z += 0.018f * c2;
-    pose.local_joints[J(SkeletonJoint::HandR)].z += 0.018f * c2;
-    pose.local_joints[J(SkeletonJoint::HandL)].x -= sway * 0.35f * s;
-    pose.local_joints[J(SkeletonJoint::HandR)].x += sway * 0.35f * s;
-    pose.local_joints[J(SkeletonJoint::ElbowL)].z -= arm * 0.95f * s;
-    pose.local_joints[J(SkeletonJoint::ElbowR)].z += arm * 0.95f * s;
-    pose.local_joints[J(SkeletonJoint::ElbowL)].y += 0.034f * drop_r;
-    pose.local_joints[J(SkeletonJoint::ElbowR)].y += 0.034f * drop_l;
+    // Opposite arms with crisp forward-bent elbows (higher bend when running & driving forward).
+    const float l_sh = -sh_amp * s;
+    const float r_sh =  sh_amp * s;
+    const float base_el = glm::mix(0.38f, 1.15f, is_run);
+    const float l_el = base_el + glm::mix(0.32f, 0.45f, is_run) * std::max(0.0f, -s);
+    const float r_el = base_el + glm::mix(0.32f, 0.45f, is_run) * std::max(0.0f,  s);
 
-    pose.local_joints[J(SkeletonJoint::Chest)].y += 0.024f * c;
-    pose.local_joints[J(SkeletonJoint::Head)].y += 0.016f * c + 0.008f * s2;
+    place_arm_fk(pose, SkeletonJoint::ShoulderL, SkeletonJoint::ElbowL, SkeletonJoint::HandL,
+                 -1.0f, l_sh, l_el, 0.14f);
+    place_arm_fk(pose, SkeletonJoint::ShoulderR, SkeletonJoint::ElbowR, SkeletonJoint::HandR,
+                  1.0f, r_sh, r_el, 0.14f);
 }
 
 void apply_jump(SkeletonPose &pose, float phase) {
     const float t = std::sin(phase * 0.5f);
-    const float rise = 0.21f + 0.05f * t;
-    const float stretch = std::max(0.0f, t);
-
+    const float rise = 0.22f + 0.06f * t;
     for (glm::vec3 &joint : pose.local_joints) {
         joint.y += rise;
     }
 
-    const float tuck = 0.16f + 0.10f * std::max(0.0f, -t);
-    pose.local_joints[J(SkeletonJoint::Pelvis)].z -= 0.05f;
-    pose.local_joints[J(SkeletonJoint::Chest)].z += 0.035f;
-    pose.local_joints[J(SkeletonJoint::Head)].z += 0.05f;
+    pose.local_joints[J(SkeletonJoint::Chest)].z += 0.05f;
+    pose.local_joints[J(SkeletonJoint::Head)].z += 0.06f;
 
-    pose.local_joints[J(SkeletonJoint::KneeL)].y += 0.10f + tuck * 0.35f;
-    pose.local_joints[J(SkeletonJoint::KneeR)].y += 0.10f + tuck * 0.35f;
-    pose.local_joints[J(SkeletonJoint::KneeL)].z += tuck;
-    pose.local_joints[J(SkeletonJoint::KneeR)].z += tuck;
-    pose.local_joints[J(SkeletonJoint::FootL)].y += 0.08f + tuck * 0.25f;
-    pose.local_joints[J(SkeletonJoint::FootR)].y += 0.08f + tuck * 0.25f;
-    pose.local_joints[J(SkeletonJoint::FootL)].z += tuck * 0.45f;
-    pose.local_joints[J(SkeletonJoint::FootR)].z += tuck * 0.45f;
-    pose.local_joints[J(SkeletonJoint::FootL)].z -= 0.06f * stretch;
-    pose.local_joints[J(SkeletonJoint::FootR)].z -= 0.06f * stretch;
-
-    pose.local_joints[J(SkeletonJoint::HandL)].y += 0.17f;
-    pose.local_joints[J(SkeletonJoint::HandR)].y += 0.17f;
-    pose.local_joints[J(SkeletonJoint::HandL)].z -= 0.13f;
-    pose.local_joints[J(SkeletonJoint::HandR)].z -= 0.13f;
-    pose.local_joints[J(SkeletonJoint::ElbowL)].z -= 0.09f;
-    pose.local_joints[J(SkeletonJoint::ElbowR)].z -= 0.09f;
+    // Classic tucked jump pose: knees forward & sharply bent, arms raised forward & bent.
+    place_leg_fk(pose, SkeletonJoint::HipL, SkeletonJoint::KneeL, SkeletonJoint::FootL, 0.85f, 1.15f);
+    place_leg_fk(pose, SkeletonJoint::HipR, SkeletonJoint::KneeR, SkeletonJoint::FootR, 0.42f, 0.72f);
+    place_arm_fk(pose, SkeletonJoint::ShoulderL, SkeletonJoint::ElbowL, SkeletonJoint::HandL, -1.0f, 1.10f, 0.95f, 0.30f);
+    place_arm_fk(pose, SkeletonJoint::ShoulderR, SkeletonJoint::ElbowR, SkeletonJoint::HandR,  1.0f, 0.75f, 1.10f, 0.30f);
 }
 
 void apply_crawl(SkeletonPose &pose, float phase) {
@@ -584,26 +602,38 @@ void SkeletalAnimator::append_custom_mesh(
         break;
     }
 
-    // Arms & hands
+    // Arms, bent-elbow joint caps & forearm-aligned hands
     const float aw = 0.072f * w_scale;
     const glm::vec3 sleeve = (design.torso_style == CharacterTorsoStyle::Plain) ? torso : torso * 0.92f;
+    const glm::mat3 fore_l_frame = block_frame(elbow_l, hand_l);
+    const glm::mat3 fore_r_frame = block_frame(elbow_r, hand_r);
+
+    append_block(dst, shoulder_l, glm::vec3(aw * 1.02f), frame, sleeve);
     append_limb(shoulder_l, elbow_l, aw, aw, sleeve);
+    append_block(dst, elbow_l, glm::vec3(aw * 0.96f), fore_l_frame, sleeve * 0.95f);
     append_limb(elbow_l, hand_l, aw * 0.90f, aw * 0.90f, accent);
-    append_block(dst, hand_l, glm::vec3(aw * 0.92f, aw * 0.92f, aw * 0.92f), frame, skin);
+    append_block(dst, hand_l, glm::vec3(aw * 0.94f, aw * 0.98f, aw * 0.94f), fore_l_frame, skin);
 
+    append_block(dst, shoulder_r, glm::vec3(aw * 1.02f), frame, sleeve);
     append_limb(shoulder_r, elbow_r, aw, aw, sleeve);
+    append_block(dst, elbow_r, glm::vec3(aw * 0.96f), fore_r_frame, sleeve * 0.95f);
     append_limb(elbow_r, hand_r, aw * 0.90f, aw * 0.90f, accent);
-    append_block(dst, hand_r, glm::vec3(aw * 0.92f, aw * 0.92f, aw * 0.92f), frame, skin);
+    append_block(dst, hand_r, glm::vec3(aw * 0.94f, aw * 0.98f, aw * 0.94f), fore_r_frame, skin);
 
-    // Legs & boots
+    // Legs, knee joint caps & boots
     const float lw = 0.088f * w_scale;
+    const glm::mat3 shin_l_frame = block_frame(knee_l, foot_l);
+    const glm::mat3 shin_r_frame = block_frame(knee_r, foot_r);
+
     append_limb(hip_l, knee_l, lw, lw, pants);
+    append_block(dst, knee_l, glm::vec3(lw * 0.96f), shin_l_frame, pants * 0.96f);
     append_limb(knee_l, foot_l, lw * 0.92f, lw * 0.92f, pants * 0.94f);
-    append_block(dst, foot_l + forward * 0.045f - up_axis * 0.015f,
+    append_block(dst, foot_l + forward * 0.045f - up_axis * 0.020f,
                  glm::vec3(lw * 1.05f, 0.078f, lw * 1.45f), frame, boots);
 
     append_limb(hip_r, knee_r, lw, lw, pants);
+    append_block(dst, knee_r, glm::vec3(lw * 0.96f), shin_r_frame, pants * 0.96f);
     append_limb(knee_r, foot_r, lw * 0.92f, lw * 0.92f, pants * 0.94f);
-    append_block(dst, foot_r + forward * 0.045f - up_axis * 0.015f,
+    append_block(dst, foot_r + forward * 0.045f - up_axis * 0.020f,
                  glm::vec3(lw * 1.05f, 0.078f, lw * 1.45f), frame, boots);
 }

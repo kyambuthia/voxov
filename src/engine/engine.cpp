@@ -2636,6 +2636,14 @@ void Engine::open_character_editor() {
   session_state_.menu_open = false;
   editor_anim_phase_ = 0.0f;
   editor_yaw_deg_ = 28.0f;
+  if (const char *pose_env = std::getenv("VOXOV_EDITOR_POSE")) {
+    editor_auto_spin_ = false;
+    editor_yaw_deg_ = 68.0f; // side 3/4 view to inspect knee & elbow bends clearly
+    if (std::string(pose_env) == "walk") { editor_pose_mode_ = 1; editor_anim_phase_ = 1.15f; }
+    else if (std::string(pose_env) == "run") { editor_pose_mode_ = 2; editor_anim_phase_ = 1.25f; }
+    else if (std::string(pose_env) == "jump") { editor_pose_mode_ = 3; editor_anim_phase_ = 0.6f; }
+    else { editor_pose_mode_ = 0; }
+  }
   third_person_camera_initialized_ = false;
 }
 

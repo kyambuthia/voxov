@@ -436,3 +436,174 @@ void SkeletalAnimator::append_debug_skeleton(
     append_joint(dst, world[J(SkeletonJoint::HipR)], jr, bone_shade);
     append_joint(dst, world[J(SkeletonJoint::KneeR)], jr * 0.95f, bone_shade);
 }
+
+void SkeletalAnimator::append_custom_mesh(
+    RenderMesh &dst,
+    const SkeletonPose &pose,
+    const glm::vec3 &feet_position,
+    const glm::quat &orientation,
+    const CharacterDesign &design) {
+    const glm::mat3 frame = glm::mat3_cast(orientation);
+    const auto world = [&](SkeletonJoint joint) {
+        return feet_position + frame * pose.local_joints[J(joint)];
+    };
+    const glm::vec3 forward = frame * glm::vec3(0.0f, 0.0f, 1.0f);
+    const glm::vec3 right_axis = frame * glm::vec3(1.0f, 0.0f, 0.0f);
+    const glm::vec3 up_axis = frame * glm::vec3(0.0f, 1.0f, 0.0f);
+
+    float w_scale = 1.0f;
+    if (design.build == CharacterBuild::Chunky) w_scale = 1.18f;
+    else if (design.build == CharacterBuild::Slim) w_scale = 0.84f;
+
+    const glm::vec3 skin = design.part_color(CharacterPart::Skin);
+    const glm::vec3 hair = design.part_color(CharacterPart::Hair);
+    const glm::vec3 torso = design.part_color(CharacterPart::Torso);
+    const glm::vec3 accent = design.part_color(CharacterPart::Accent);
+    const glm::vec3 pants = design.part_color(CharacterPart::Pants);
+    const glm::vec3 boots = design.part_color(CharacterPart::Boots);
+    const glm::vec3 eye_dark(0.07f, 0.08f, 0.10f);
+
+    const glm::vec3 pelvis = world(SkeletonJoint::Pelvis);
+    const glm::vec3 chest = world(SkeletonJoint::Chest);
+    const glm::vec3 head = world(SkeletonJoint::Head);
+    const glm::vec3 torso_mid = 0.5f * (pelvis + chest);
+    const glm::vec3 neck = 0.5f * (chest + head) + up_axis * 0.02f;
+
+    const glm::vec3 shoulder_l = world(SkeletonJoint::ShoulderL);
+    const glm::vec3 elbow_l = world(SkeletonJoint::ElbowL);
+    const glm::vec3 hand_l = world(SkeletonJoint::HandL);
+    const glm::vec3 shoulder_r = world(SkeletonJoint::ShoulderR);
+    const glm::vec3 elbow_r = world(SkeletonJoint::ElbowR);
+    const glm::vec3 hand_r = world(SkeletonJoint::HandR);
+    const glm::vec3 hip_l = world(SkeletonJoint::HipL);
+    const glm::vec3 knee_l = world(SkeletonJoint::KneeL);
+    const glm::vec3 foot_l = world(SkeletonJoint::FootL);
+    const glm::vec3 hip_r = world(SkeletonJoint::HipR);
+    const glm::vec3 knee_r = world(SkeletonJoint::KneeR);
+    const glm::vec3 foot_r = world(SkeletonJoint::FootR);
+
+    auto append_limb = [&](const glm::vec3 &a, const glm::vec3 &b, float thick, float depth, const glm::vec3 &col) {
+        const glm::vec3 d = b - a;
+        const float half_len = std::max(0.04f, glm::length(d) * 0.52f);
+        append_block(dst, 0.5f * (a + b), glm::vec3(thick, half_len, depth), block_frame(a, b), col);
+    };
+
+    // Head & face
+    const float hs = 0.155f * (0.94f + 0.06f * w_scale);
+    append_block(dst, neck, glm::vec3(0.078f, 0.115f, 0.078f), frame, skin * 0.90f);
+    append_block(dst, head, glm::vec3(hs, 0.165f, hs), frame, skin);
+    // Crisp voxel eyes
+    append_block(dst, head + forward * (hs + 0.008f) + up_axis * 0.015f - right_axis * 0.055f,
+                 glm::vec3(0.025f, 0.028f, 0.010f), frame, eye_dark);
+    append_block(dst, head + forward * (hs + 0.008f) + up_axis * 0.015f + right_axis * 0.055f,
+                 glm::vec3(0.025f, 0.028f, 0.010f), frame, eye_dark);
+
+    // Headgear attachments
+    switch (design.headgear) {
+    case CharacterHeadgear::Hair:
+        append_block(dst, head + up_axis * 0.155f, glm::vec3(hs + 0.015f, 0.048f, hs + 0.015f), frame, hair);
+        append_block(dst, head - forward * (hs * 0.72f) + up_axis * 0.02f, glm::vec3(hs + 0.012f, 0.135f, 0.055f), frame, hair);
+        append_block(dst, head + forward * (hs - 0.01f) + up_axis * 0.105f, glm::vec3(hs + 0.01f, 0.032f, 0.035f), frame, hair);
+        break;
+    case CharacterHeadgear::Cap:
+        append_block(dst, head + up_axis * 0.145f, glm::vec3(hs + 0.022f, 0.055f, hs + 0.022f), frame, hair);
+        append_block(dst, head + forward * (hs + 0.085f) + up_axis * 0.095f, glm::vec3(hs + 0.018f, 0.022f, 0.105f), frame, accent);
+        break;
+    case CharacterHeadgear::Visor:
+        append_block(dst, head + up_axis * 0.02f + forward * (hs + 0.016f), glm::vec3(hs + 0.016f, 0.058f, 0.032f), frame, accent);
+        append_block(dst, head + up_axis * 0.155f, glm::vec3(hs + 0.020f, 0.048f, hs + 0.020f), frame, hair);
+        append_block(dst, head - right_axis * (hs + 0.025f) + up_axis * 0.02f, glm::vec3(0.025f, 0.065f, 0.065f), frame, hair);
+        append_block(dst, head + right_axis * (hs + 0.025f) + up_axis * 0.02f, glm::vec3(0.025f, 0.065f, 0.065f), frame, hair);
+        break;
+    case CharacterHeadgear::Crown:
+        append_block(dst, head + up_axis * 0.18f, glm::vec3(hs + 0.016f, 0.032f, hs + 0.016f), frame, accent);
+        append_block(dst, head + up_axis * 0.24f - right_axis * (hs - 0.01f) + forward * (hs - 0.01f), glm::vec3(0.032f, 0.042f, 0.032f), frame, accent);
+        append_block(dst, head + up_axis * 0.24f + right_axis * (hs - 0.01f) + forward * (hs - 0.01f), glm::vec3(0.032f, 0.042f, 0.032f), frame, accent);
+        append_block(dst, head + up_axis * 0.26f + forward * hs, glm::vec3(0.032f, 0.055f, 0.032f), frame, accent);
+        append_block(dst, head + up_axis * 0.24f - forward * (hs - 0.01f), glm::vec3(0.040f, 0.042f, 0.032f), frame, accent);
+        break;
+    case CharacterHeadgear::Horns:
+        append_block(dst, head + up_axis * 0.145f, glm::vec3(hs + 0.014f, 0.040f, hs + 0.014f), frame, hair);
+        append_block(dst, head + up_axis * 0.21f - right_axis * (hs + 0.035f), glm::vec3(0.040f, 0.065f, 0.040f), frame, accent);
+        append_block(dst, head + up_axis * 0.21f + right_axis * (hs + 0.035f), glm::vec3(0.040f, 0.065f, 0.040f), frame, accent);
+        append_block(dst, head + up_axis * 0.29f - right_axis * (hs + 0.055f), glm::vec3(0.028f, 0.055f, 0.028f), frame, accent);
+        append_block(dst, head + up_axis * 0.29f + right_axis * (hs + 0.055f), glm::vec3(0.028f, 0.055f, 0.028f), frame, accent);
+        break;
+    case CharacterHeadgear::None:
+    default:
+        break;
+    }
+
+    // Torso
+    const float tw = 0.215f * w_scale;
+    const float td = 0.125f * w_scale;
+    append_block(dst, torso_mid, glm::vec3(tw, 0.255f, td), frame, torso);
+    append_block(dst, pelvis + up_axis * 0.03f, glm::vec3(tw + 0.008f, 0.042f, td + 0.008f), frame, accent);
+
+    if (design.torso_style == CharacterTorsoStyle::Striped) {
+        append_block(dst, torso_mid + up_axis * 0.08f, glm::vec3(tw + 0.006f, 0.038f, td + 0.006f), frame, accent);
+        append_block(dst, torso_mid - up_axis * 0.06f, glm::vec3(tw + 0.006f, 0.038f, td + 0.006f), frame, accent);
+    } else if (design.torso_style == CharacterTorsoStyle::Jacket) {
+        append_block(dst, torso_mid + forward * (td + 0.006f), glm::vec3(0.040f, 0.245f, 0.014f), frame, accent);
+        append_block(dst, chest + up_axis * 0.045f, glm::vec3(tw * 0.85f, 0.042f, td + 0.012f), frame, accent * 0.92f);
+    } else if (design.torso_style == CharacterTorsoStyle::Armor) {
+        append_block(dst, chest - up_axis * 0.05f + forward * (td + 0.018f),
+                     glm::vec3(tw * 0.86f, 0.125f, 0.025f), frame, accent);
+        append_block(dst, shoulder_l + up_axis * 0.045f, glm::vec3(0.095f * w_scale, 0.055f, 0.105f * w_scale), frame, accent);
+        append_block(dst, shoulder_r + up_axis * 0.045f, glm::vec3(0.095f * w_scale, 0.055f, 0.105f * w_scale), frame, accent);
+    }
+
+    // Back item attachment
+    switch (design.back_item) {
+    case CharacterBackItem::Backpack:
+        append_block(dst, torso_mid - forward * (td + 0.085f) + up_axis * 0.02f,
+                     glm::vec3(tw * 0.78f, 0.19f, 0.075f), frame, accent * 0.92f);
+        append_block(dst, torso_mid - forward * (td + 0.165f) - up_axis * 0.04f,
+                     glm::vec3(tw * 0.56f, 0.095f, 0.032f), frame, hair);
+        break;
+    case CharacterBackItem::Cape:
+        append_block(dst, torso_mid - forward * (td + 0.05f) - up_axis * 0.14f,
+                     glm::vec3(tw * 1.02f, 0.36f, 0.028f), frame, accent);
+        append_block(dst, pelvis - forward * (td + 0.085f) - up_axis * 0.28f,
+                     glm::vec3(tw * 0.94f, 0.16f, 0.024f), frame, accent * 0.84f);
+        break;
+    case CharacterBackItem::Jetpack:
+        append_block(dst, torso_mid - forward * (td + 0.075f) - right_axis * (tw * 0.45f),
+                     glm::vec3(0.068f, 0.185f, 0.068f), frame, accent);
+        append_block(dst, torso_mid - forward * (td + 0.075f) + right_axis * (tw * 0.45f),
+                     glm::vec3(0.068f, 0.185f, 0.068f), frame, accent);
+        append_block(dst, torso_mid - forward * (td + 0.065f) + up_axis * 0.05f,
+                     glm::vec3(tw * 0.72f, 0.065f, 0.045f), frame, torso * 0.8f);
+        append_block(dst, pelvis - forward * (td + 0.075f) - right_axis * (tw * 0.45f) + up_axis * 0.03f,
+                     glm::vec3(0.045f, 0.055f, 0.045f), frame, eye_dark);
+        append_block(dst, pelvis - forward * (td + 0.075f) + right_axis * (tw * 0.45f) + up_axis * 0.03f,
+                     glm::vec3(0.045f, 0.055f, 0.045f), frame, eye_dark);
+        break;
+    case CharacterBackItem::None:
+    default:
+        break;
+    }
+
+    // Arms & hands
+    const float aw = 0.072f * w_scale;
+    const glm::vec3 sleeve = (design.torso_style == CharacterTorsoStyle::Plain) ? torso : torso * 0.92f;
+    append_limb(shoulder_l, elbow_l, aw, aw, sleeve);
+    append_limb(elbow_l, hand_l, aw * 0.90f, aw * 0.90f, accent);
+    append_block(dst, hand_l, glm::vec3(aw * 0.92f, aw * 0.92f, aw * 0.92f), frame, skin);
+
+    append_limb(shoulder_r, elbow_r, aw, aw, sleeve);
+    append_limb(elbow_r, hand_r, aw * 0.90f, aw * 0.90f, accent);
+    append_block(dst, hand_r, glm::vec3(aw * 0.92f, aw * 0.92f, aw * 0.92f), frame, skin);
+
+    // Legs & boots
+    const float lw = 0.088f * w_scale;
+    append_limb(hip_l, knee_l, lw, lw, pants);
+    append_limb(knee_l, foot_l, lw * 0.92f, lw * 0.92f, pants * 0.94f);
+    append_block(dst, foot_l + forward * 0.045f - up_axis * 0.015f,
+                 glm::vec3(lw * 1.05f, 0.078f, lw * 1.45f), frame, boots);
+
+    append_limb(hip_r, knee_r, lw, lw, pants);
+    append_limb(knee_r, foot_r, lw * 0.92f, lw * 0.92f, pants * 0.94f);
+    append_block(dst, foot_r + forward * 0.045f - up_axis * 0.015f,
+                 glm::vec3(lw * 1.05f, 0.078f, lw * 1.45f), frame, boots);
+}

@@ -382,6 +382,7 @@ add_library(engine_gameplay STATIC
     src/engine_gameplay/animation/skeletal_animator.cpp
     src/engine_gameplay/minigames/minigames.cpp
     src/engine_gameplay/objectives/expedition_mission.cpp
+    src/engine_gameplay/player/character_design.cpp
     src/engine_gameplay/player/player_controller.cpp
     src/engine_gameplay/player/player_visuals.cpp
     src/engine_gameplay/player/remote_avatar.cpp

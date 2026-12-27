@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine_gameplay/player/character_design.hpp"
 #include "engine_gameplay/player/player_components.hpp"
 #include "engine_render/render_types.hpp"
 
@@ -41,6 +42,12 @@ public:
         const glm::vec3 &feet_position,
         const glm::quat &orientation,
         const glm::vec3 &color);
+    static void append_custom_mesh(
+        RenderMesh &dst,
+        const SkeletonPose &pose,
+        const glm::vec3 &feet_position,
+        const glm::quat &orientation,
+        const CharacterDesign &design);
     static void append_debug_rig_mesh(
         RenderMesh &dst,
         const SkeletonPose &pose,

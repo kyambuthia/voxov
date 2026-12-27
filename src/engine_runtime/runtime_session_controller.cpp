@@ -122,6 +122,9 @@ void RuntimeSessionController::apply_menu_actions(
     if (actions.reset_camera) {
         out_result.reset_camera_requested = true;
     }
+    if (actions.open_character_editor) {
+        out_result.open_character_editor_requested = true;
+    }
     if (actions.quit_game) {
         out_result.quit_requested = true;
     }

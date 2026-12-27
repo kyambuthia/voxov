@@ -52,7 +52,7 @@ int GuiMenu::item_count() const {
     case MenuPage::MultiplayerGuide:
         return 1;
     case MenuPage::CharacterSelect:
-        return 2;
+        return 4;
     default:
         return 0;
     }
@@ -213,11 +213,24 @@ void GuiMenu::activate_index(int index, bool devhud_enabled, bool noclip_enabled
     if (page == MenuPage::CharacterSelect) {
         switch (selected_item) {
         case 0:
-            selected_character = Character::Humanoid;
+            selected_character = Character::Custom;
+            out_actions.open_character_editor = true;
+            is_open = false;
+            out_actions.close_menu = true;
             page = MenuPage::Main;
             selected_item = 0;
             break;
         case 1:
+            selected_character = Character::Custom;
+            page = MenuPage::Main;
+            selected_item = 0;
+            break;
+        case 2:
+            selected_character = Character::Humanoid;
+            page = MenuPage::Main;
+            selected_item = 0;
+            break;
+        case 3:
             page = MenuPage::Main;
             selected_item = 0;
             break;
@@ -428,8 +441,10 @@ std::string GuiMenu::item_label(int index, bool devhud_enabled, bool noclip_enab
         return std::string();
     case MenuPage::CharacterSelect:
         switch (index) {
-        case 0: return std::string("BOXMAN (GLB) ") + (selected_character == Character::Humanoid ? "[SELECTED]" : "");
-        case 1: return "BACK";
+        case 0: return "CUSTOMIZE CHARACTER";
+        case 1: return std::string("CUSTOM VOXEL ") + (selected_character == Character::Custom ? "[SELECTED]" : "");
+        case 2: return std::string("BOXMAN (GLB) ") + (selected_character == Character::Humanoid ? "[SELECTED]" : "");
+        case 3: return "BACK";
         default: return std::string();
         }
     default:

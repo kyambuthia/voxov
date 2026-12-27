@@ -16,6 +16,7 @@ struct GuiMenuActions {
     bool toggle_noclip = false;
     bool reset_camera = false;
     bool close_menu = false;
+    bool open_character_editor = false;
     bool quit_game = false;
     bool ui_move_sfx = false;
     bool ui_select_sfx = false;
@@ -57,7 +58,8 @@ float look_sensitivity_scale(LookSensitivity sensitivity);
 class GuiMenu {
 public:
     enum class Character {
-        Humanoid = 0
+        Humanoid = 0,
+        Custom = 1
     };
 
     enum class Page {

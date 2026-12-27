@@ -3,6 +3,7 @@
 #include "engine_assets/skinned_model.hpp"
 #include "engine_gameplay/animation/animation_runtime.hpp"
 #include "engine_gameplay/minigames/minigames.hpp"
+#include "engine_gameplay/player/character_design.hpp"
 #include "engine_gameplay/player/player_controller.hpp"
 #include "engine_net_proto/net_types.hpp"
 #include "engine_physics/vehicle/ground_vehicle_controller.hpp"
@@ -85,6 +86,7 @@ struct RuntimeDebugSceneSnapshot {
     bool render_local_avatar = false;
     AvatarStyle avatar_style = AvatarStyle::Humanoid;
     const SkinnedModel *selected_player_model = nullptr;
+    const CharacterDesign *custom_character_design = nullptr;
     const VoxelCollisionWorld *collision_world = nullptr;
     const PlayerEntity *local_player = nullptr;
     const PlayerAnimationRuntime *local_player_animation = nullptr;

@@ -98,6 +98,10 @@ public:
         if (menu_result.reset_camera_requested) {
             engine.reset_camera();
         }
+        if (menu_result.open_character_editor_requested) {
+            gui_menu.set_character(GuiMenu::Character::Custom);
+            engine.open_character_editor();
+        }
         if (menu_result.quit_requested) {
             quit_requested = true;
         }

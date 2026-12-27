@@ -251,7 +251,8 @@ void append_player_debug(RenderMesh &mesh, const PlayerEntity &player,
                          bool avatar_with_head = false,
                          RuntimeDebugSceneSnapshot::AvatarStyle avatar_style =
                              RuntimeDebugSceneSnapshot::AvatarStyle::Capsule,
-                         const glm::vec3 *planet_center = nullptr);
+                         const glm::vec3 *planet_center = nullptr,
+                         const CharacterDesign *custom_design = nullptr);
 void append_player_orientation_debug(RenderMesh &mesh,
                                      const PlayerEntity &player,
                                      float axis_length = 2.0f,
@@ -624,7 +625,8 @@ void append_player_debug(RenderMesh &mesh, const PlayerEntity &player,
                          bool render_avatar_always,
                          bool avatar_with_head,
                          RuntimeDebugSceneSnapshot::AvatarStyle avatar_style,
-                         const glm::vec3 *planet_center) {
+                         const glm::vec3 *planet_center,
+                         const CharacterDesign *custom_design) {
   // On a spherical planet the avatar stands along the radial up at its
   // position; flat worlds keep world +Y.
   glm::vec3 surface_up(0.0f, 1.0f, 0.0f);
@@ -670,9 +672,15 @@ void append_player_debug(RenderMesh &mesh, const PlayerEntity &player,
     if (humanoid_style) {
       const SkeletonPose pose = SkeletalAnimator::sample_pose(
           player.anim_state, player.anim_phase, player.anim_blend);
-      SkeletalAnimator::append_blocky_mesh(
-          mesh, pose, player.transform.position, body_orientation,
-          player_color_from_id(player.network_id));
+      if (custom_design != nullptr) {
+        SkeletalAnimator::append_custom_mesh(
+            mesh, pose, player.transform.position, body_orientation,
+            *custom_design);
+      } else {
+        SkeletalAnimator::append_blocky_mesh(
+            mesh, pose, player.transform.position, body_orientation,
+            player_color_from_id(player.network_id));
+      }
     } else if (skeleton_style && !render_skinned_avatar) {
       const SkeletonPose pose = SkeletalAnimator::sample_pose(
           player.anim_state, player.anim_phase, player.anim_blend);
@@ -873,8 +881,10 @@ RenderMesh DebugSceneBuilder::build(
   const bool render_skeleton_only =
       snapshot.render_skeleton_only || avatar_skeleton;
   const SkinnedModel *selected_player_model = snapshot.selected_player_model;
+  const CharacterDesign *custom_design = snapshot.custom_character_design;
   const bool render_skinned_avatar =
-      !render_skeleton_only && selected_player_model != nullptr;
+      !render_skeleton_only && custom_design == nullptr &&
+      selected_player_model != nullptr;
   const PlayerEntity &local_player = *snapshot.local_player;
 
   if (snapshot.devhud_enabled) {
@@ -894,7 +904,8 @@ RenderMesh DebugSceneBuilder::build(
                         snapshot.avatar_style,
                         snapshot.spherical_planet
                             ? &snapshot.spherical_planet_center
-                            : nullptr);
+                            : nullptr,
+                        custom_design);
 
     // Always show player orientation axes when devhud is enabled.
     // WHY: On a spherical planet, visualizing the player's local frame

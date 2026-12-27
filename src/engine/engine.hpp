@@ -4,6 +4,7 @@
 #include "engine_gameplay/player/remote_avatar.hpp"
 #include "engine_gameplay/vehicles/spaceship.hpp"
 #include "engine_gameplay/player/player_components.hpp"
+#include "engine_gameplay/player/character_design.hpp"
 #include "engine_gameplay/player/player_controller.hpp"
 #include "engine_gameplay/objectives/expedition_mission.hpp"
 #include "engine_events/event_bus.hpp"
@@ -69,6 +70,8 @@ enum class EngineConnectResult {
   ConnectFailed = 2,
 };
 
+class UiContext;
+
 class Engine {
 public:
   bool init(const EngineRuntimeOptions &options);
@@ -88,6 +91,7 @@ public:
   void join_nearby_session();
   void leave_session();
   void reset_camera();
+  void open_character_editor();
   void consume_gameplay_sfx(uint32_t &out_breaks, uint32_t &out_places,
                             uint8_t &out_footstep_material);
   GuiMenu::Character preferred_character() const;
@@ -376,6 +380,21 @@ private:
   float loading_duration_ = 2.2f;
   float title_fade_elapsed_ = 0.0f;
   bool title_play_clicked_ = false;
+  bool title_character_clicked_ = false;
   float loading_alpha() const;
   float loading_ring_alpha() const;
+
+  // Live 3D in-game voxel character editor.
+  bool character_editor_open_ = false;
+  bool use_custom_character_ = false;
+  bool editor_auto_spin_ = true;
+  float editor_yaw_deg_ = 24.0f;
+  float editor_anim_phase_ = 0.0f;
+  int editor_pose_mode_ = 0; // 0=IDLE, 1=WALK, 2=RUN, 3=JUMP
+  uint32_t editor_random_seed_ = 1;
+  CharacterPart editor_active_part_ = CharacterPart::Torso;
+  CharacterDesign custom_character_{};
+  void close_character_editor_and_save();
+  void draw_character_editor_ui(UiContext &ui);
+  void append_character_editor_mesh(RenderMesh &dst);
 };

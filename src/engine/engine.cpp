@@ -290,7 +290,8 @@ RenderMesh build_local_player_debug_mesh(
     bool render_local_avatar,
     RuntimeDebugSceneSnapshot::AvatarStyle avatar_style,
     bool spherical_planet,
-    const SkinnedModel *selected_player_model) {
+    const SkinnedModel *selected_player_model,
+    const CharacterDesign *custom_design = nullptr) {
   RuntimeDebugSceneSnapshot snapshot{};
   // Planet-local player coordinates are centered on the active body.
   snapshot.spherical_planet = spherical_planet;
@@ -304,6 +305,7 @@ RenderMesh build_local_player_debug_mesh(
       (selected_player_model != nullptr && selected_player_model->loaded())
           ? selected_player_model
           : nullptr;
+  snapshot.custom_character_design = custom_design;
   return DebugSceneBuilder{}.build(snapshot);
 }
 
@@ -348,7 +350,25 @@ bool Engine::init(const EngineRuntimeOptions &options) {
   loading_duration_ = 2.2f;
   title_fade_elapsed_ = 0.0f;
   title_play_clicked_ = false;
-  session_state_.selected_character = GuiMenu::Character::Humanoid;
+  title_character_clicked_ = false;
+  character_editor_open_ = false;
+  custom_character_ = character_design_preset(CharacterPreset::Explorer);
+  {
+    std::string char_err;
+    if (load_character_design(platform_services, custom_character_, char_err)) {
+      use_custom_character_ = true;
+      session_state_.selected_character = GuiMenu::Character::Custom;
+      spdlog::info("Loaded custom character design");
+    } else {
+      use_custom_character_ = false;
+      session_state_.selected_character = GuiMenu::Character::Humanoid;
+    }
+  }
+  if (std::getenv("VOXOV_CHARACTER_EDITOR") != nullptr) {
+    loading_active_ = false;
+    title_state_ = TitleCardState::Off;
+    open_character_editor();
+  }
   third_person_camera_initialized_ = false;
   third_person_distance_ = 4.5f;
 
@@ -708,17 +728,23 @@ void Engine::tick(double frame_dt,
     const float clamped_dt = static_cast<float>(std::clamp(frame_dt, 0.0, 0.05));
     loading_elapsed_ += clamped_dt;
     if (!loading_preview_) {
+      const bool open_editor = title_character_clicked_;
       const bool start_pressed =
           title_play_clicked_ ||
           input_frame.primary.jump_pressed ||
           input_frame.primary.menu_select_pressed;
       title_play_clicked_ = false;
+      title_character_clicked_ = false;
       if (title_state_ == TitleCardState::Loading) {
         if (loading_elapsed_ >= loading_duration_) {
           title_state_ = TitleCardState::Ready;
         }
       } else if (title_state_ == TitleCardState::Ready) {
-        if (start_pressed) {
+        if (open_editor) {
+          title_state_ = TitleCardState::Off;
+          loading_active_ = false;
+          open_character_editor();
+        } else if (start_pressed) {
           title_state_ = TitleCardState::FadingOut;
           title_fade_elapsed_ = 0.0f;
         }
@@ -729,6 +755,18 @@ void Engine::tick(double frame_dt,
           loading_active_ = false;
         }
       }
+    }
+  }
+
+  if (character_editor_open_) {
+    const float dt = static_cast<float>(std::clamp(frame_dt, 0.0, 0.05));
+    editor_anim_phase_ += dt * (editor_pose_mode_ == 2 ? 9.0f : (editor_pose_mode_ == 1 ? 5.5f : 2.2f));
+    if (editor_auto_spin_) {
+      editor_yaw_deg_ += dt * 32.0f;
+      if (editor_yaw_deg_ >= 360.0f) editor_yaw_deg_ -= 360.0f;
+    }
+    if (input_frame.primary.menu_toggle_pressed) {
+      close_character_editor_and_save();
     }
   }
 
@@ -856,11 +894,22 @@ void Engine::tick(double frame_dt,
 
   const SkinnedModel *active_player_model =
       player_skinned_model_.loaded() ? &player_skinned_model_ : nullptr;
-  scene.debug_world = build_local_player_debug_mesh(
-      local_player, local_player_animation, session_state_.devhud_enabled,
-      local_player.camera_rig.distance > 0.1f && !piloting_ship_,
-      avatar_style_from_character(session_state_.selected_character),
-      collision_world.has_planet_surface_collider(), active_player_model);
+  const CharacterDesign *active_custom =
+      (use_custom_character_ ||
+       session_state_.selected_character == GuiMenu::Character::Custom)
+          ? &custom_character_
+          : nullptr;
+  if (character_editor_open_) {
+    scene.debug_world = RenderMesh{};
+    append_character_editor_mesh(scene.debug_world);
+  } else {
+    scene.debug_world = build_local_player_debug_mesh(
+        local_player, local_player_animation, session_state_.devhud_enabled,
+        local_player.camera_rig.distance > 0.1f && !piloting_ship_,
+        avatar_style_from_character(session_state_.selected_character),
+        collision_world.has_planet_surface_collider(), active_player_model,
+        active_custom);
+  }
   append_target_outline(scene.debug_world);
   refresh_overlay_text();
   renderer.update_dynamic_meshes(scene.debug_world, scene.debug_screen);
@@ -1007,7 +1056,7 @@ void Engine::apply_session_input(InputState &gameplay_input,
         vegetation::vegetation_style_name(vegetation_style_);
   }
   if (session_state_.menu_open || !session_state_.gameplay_started ||
-      loading_active_) {
+      loading_active_ || character_editor_open_) {
     disable_gameplay_actions(gameplay_input);
     gameplay_input.look_delta = glm::vec2(0.0f);
   }
@@ -1101,7 +1150,26 @@ void Engine::apply_sky_navigation_assist(InputState &gameplay_input,
 }
 
 double Engine::update_camera(double frame_dt, const RenderSurface &surface) {
-  if (piloting_ship_) {
+  if (character_editor_open_) {
+    // Frame the player avatar cleanly in the open left 58% of the screen.
+    const glm::vec3 base = local_player.transform.position;
+    const glm::vec3 up = flat_world_mode_
+        ? glm::vec3(0.0f, 1.0f, 0.0f)
+        : glm::normalize(base - glm::vec3(block_world_.planet().center));
+    glm::vec3 fwd = local_player.transform.rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+    fwd -= up * glm::dot(fwd, up);
+    if (glm::dot(fwd, fwd) < 0.001f) fwd = glm::vec3(0.0f, 0.0f, 1.0f);
+    fwd = glm::normalize(fwd);
+    const glm::vec3 right = glm::normalize(glm::cross(fwd, up));
+    // Note: camera faces -fwd toward the player, so -right shifts the player
+    // cleanly into the open left preview stage (clear of the right panel).
+    const glm::vec3 target = base + up * 0.98f - right * 0.85f;
+    camera.transform.position = base + up * 1.30f + fwd * 4.05f - right * 0.85f;
+    camera.set_view_override(glm::lookAt(camera.transform.position, target, up));
+    camera.fov_y_radians = glm::radians(42.0f);
+    camera.z_near = 0.2f;
+    camera.z_far = 512.0f;
+  } else if (piloting_ship_) {
     update_ship_camera(frame_dt);
   } else {
     update_first_person_camera(local_player, local_player.transform.position,
@@ -2561,6 +2629,226 @@ RenderFrameContext Engine::build_render_context(double frame_dt,
   return ctx;
 }
 
+void Engine::open_character_editor() {
+  character_editor_open_ = true;
+  use_custom_character_ = true;
+  session_state_.selected_character = GuiMenu::Character::Custom;
+  session_state_.menu_open = false;
+  editor_anim_phase_ = 0.0f;
+  editor_yaw_deg_ = 28.0f;
+  third_person_camera_initialized_ = false;
+}
+
+void Engine::close_character_editor_and_save() {
+  character_editor_open_ = false;
+  use_custom_character_ = true;
+  session_state_.selected_character = GuiMenu::Character::Custom;
+  local_player.camera_rig.distance = third_person_distance_;
+  third_person_camera_initialized_ = false;
+  std::string err;
+  if (!save_character_design(platform_services, custom_character_, err)) {
+    spdlog::warn("Character design save failed: {}", err);
+  } else {
+    spdlog::info("Saved custom character design");
+  }
+}
+
+void Engine::append_character_editor_mesh(RenderMesh &dst) {
+  PlayerAnimState pose_state = PlayerAnimState::Idle;
+  if (editor_pose_mode_ == 1) pose_state = PlayerAnimState::LocomotionWalk;
+  else if (editor_pose_mode_ == 2) pose_state = PlayerAnimState::LocomotionRun;
+  else if (editor_pose_mode_ == 3) pose_state = PlayerAnimState::JumpLoop;
+
+  const SkeletonPose pose = SkeletalAnimator::sample_pose(
+      pose_state, editor_anim_phase_, editor_pose_mode_ == 0 ? 0.5f : 0.85f);
+  const glm::vec3 base = local_player.transform.position;
+  const glm::vec3 up = flat_world_mode_
+      ? glm::vec3(0.0f, 1.0f, 0.0f)
+      : glm::normalize(base - glm::vec3(block_world_.planet().center));
+  const glm::quat spin = glm::angleAxis(glm::radians(editor_yaw_deg_), up);
+  const glm::quat orient = glm::normalize(spin * local_player.transform.rotation);
+
+  // Subtle dark graphite voxel turntable pedestal beneath the character.
+  append_mesh(dst, build_debug_aabb_mesh(
+      base - glm::vec3(0.68f, 0.15f, 0.68f),
+      base + glm::vec3(0.68f, -0.01f, 0.68f),
+      glm::vec3(0.07f, 0.07f, 0.08f)));
+  append_mesh(dst, build_debug_aabb_mesh(
+      base - glm::vec3(0.72f, 0.02f, 0.72f),
+      base + glm::vec3(0.72f, 0.00f, 0.72f),
+      glm::vec3(0.34f, 0.34f, 0.36f)));
+
+  SkeletalAnimator::append_custom_mesh(dst, pose, base, orient, custom_character_);
+}
+
+void Engine::draw_character_editor_ui(UiContext &ui) {
+  const float w = ui.width();
+  const float h = ui.height();
+
+  auto draw_chip = [&](UiRect r, const std::string &lbl, bool active, bool primary = false) -> bool {
+    const bool hov = ui.hovered(r);
+    const glm::vec3 border = active ? ui.theme().accent : (hov ? glm::vec3(0.72f) : ui.theme().panel_border);
+    const glm::vec3 bg = primary
+        ? (hov ? glm::vec3(0.24f) : glm::vec3(0.14f))
+        : (active ? glm::vec3(0.18f) : (hov ? glm::vec3(0.10f) : glm::vec3(0.04f)));
+    ui.rect(r, border, 0.96f);
+    ui.rect({r.x + 1.0f, r.y + 1.0f, std::max(0.0f, r.w - 2.0f), std::max(0.0f, r.h - 2.0f)}, bg, 0.96f);
+    ui.text_centered(lbl, r, 12.0f, active || primary ? glm::vec3(1.0f) : ui.theme().text_muted);
+    return hov && ui.clicked();
+  };
+
+  // Top-left title badge over open 3D preview space.
+  ui.panel({16.0f, 16.0f, 250.0f, 52.0f}, ui.theme().accent, 1.0f);
+  ui.text("CHARACTER STUDIO", 28.0f, 26.0f, 14.0f, ui.theme().text_primary);
+  ui.text("LIVE 3D PREVIEW", 28.0f, 46.0f, 11.0f, ui.theme().text_muted);
+
+  // Bottom-left turntable controls under the character.
+  const float left_bar_y = h - 58.0f;
+  const float left_x = 16.0f;
+  if (draw_chip({left_x, left_bar_y, 44.0f, 38.0f}, "<", false)) {
+    editor_auto_spin_ = false;
+    editor_yaw_deg_ -= 30.0f;
+  }
+  if (draw_chip({left_x + 52.0f, left_bar_y, 44.0f, 38.0f}, ">", false)) {
+    editor_auto_spin_ = false;
+    editor_yaw_deg_ += 30.0f;
+  }
+  if (draw_chip({left_x + 104.0f, left_bar_y, 82.0f, 38.0f},
+                editor_auto_spin_ ? "SPIN ON" : "SPIN OFF", editor_auto_spin_)) {
+    editor_auto_spin_ = !editor_auto_spin_;
+  }
+  static constexpr const char *kPoseNames[4] = {"IDLE", "WALK", "RUN", "JUMP"};
+  if (draw_chip({left_x + 194.0f, left_bar_y, 92.0f, 38.0f},
+                std::string("POSE ") + kPoseNames[editor_pose_mode_ % 4], false)) {
+    editor_pose_mode_ = (editor_pose_mode_ + 1) % 4;
+  }
+
+  // Right-side dark-black customization studio panel.
+  const float panel_w = std::clamp(w * 0.36f, 310.0f, 430.0f);
+  const float px = w - panel_w - 16.0f;
+  const float py = 16.0f;
+  const float panel_h = h - 32.0f;
+  const float inner_x = px + 16.0f;
+  const float inner_w = panel_w - 32.0f;
+
+  ui.panel({px, py, panel_w, panel_h}, ui.theme().accent, 1.0f);
+  float cy = py + 16.0f;
+
+  // 1. Part tabs (3x2 grid)
+  ui.text("1. SELECT PART", inner_x, cy, 11.0f, ui.theme().text_muted);
+  cy += 18.0f;
+  const float tab_gap = 6.0f;
+  const float tab_w = (inner_w - 2.0f * tab_gap) / 3.0f;
+  const float tab_h = 30.0f;
+  for (int i = 0; i < static_cast<int>(CharacterPart::Count); ++i) {
+    const int row = i / 3;
+    const int col = i % 3;
+    const CharacterPart part = static_cast<CharacterPart>(i);
+    const UiRect tr{inner_x + static_cast<float>(col) * (tab_w + tab_gap),
+                    cy + static_cast<float>(row) * (tab_h + tab_gap), tab_w, tab_h};
+    if (draw_chip(tr, character_part_label(part), editor_active_part_ == part)) {
+      editor_active_part_ = part;
+    }
+  }
+  cy += 2.0f * (tab_h + tab_gap) + 10.0f;
+
+  // 2. 16-swatch color palette (8x2)
+  ui.text("2. PAINT COLOR", inner_x, cy, 11.0f, ui.theme().text_muted);
+  cy += 18.0f;
+  const auto &palette = character_palette();
+  const float sw_gap = 6.0f;
+  const float sw_w = (inner_w - 7.0f * sw_gap) / 8.0f;
+  const float sw_h = std::min(34.0f, sw_w);
+  const uint8_t cur_idx = custom_character_.get_color_index(editor_active_part_);
+  for (size_t i = 0; i < palette.size(); ++i) {
+    const int row = static_cast<int>(i / 8);
+    const int col = static_cast<int>(i % 8);
+    const UiRect sr{inner_x + static_cast<float>(col) * (sw_w + sw_gap),
+                    cy + static_cast<float>(row) * (sw_h + sw_gap), sw_w, sw_h};
+    const bool selected = (static_cast<uint8_t>(i) == cur_idx);
+    const bool hov = ui.hovered(sr);
+    ui.rect(sr, selected ? glm::vec3(1.0f) : (hov ? glm::vec3(0.75f) : glm::vec3(0.24f)), 0.98f);
+    ui.rect({sr.x + 2.0f, sr.y + 2.0f, sr.w - 4.0f, sr.h - 4.0f}, palette[i], 0.98f);
+    if (hov && ui.clicked()) {
+      custom_character_.set_color_index(editor_active_part_, static_cast<uint8_t>(i));
+    }
+  }
+  cy += 2.0f * (sw_h + sw_gap) + 12.0f;
+
+  // 3. Style selectors (< VALUE >)
+  ui.text("3. STYLE & GEAR", inner_x, cy, 11.0f, ui.theme().text_muted);
+  cy += 18.0f;
+  auto draw_cycle_row = [&](const char *title, const char *val, int &cur, int count) {
+    const float row_h = 30.0f;
+    ui.text(title, inner_x, cy + 8.0f, 12.0f, ui.theme().text_primary);
+    const float ctrl_x = inner_x + 86.0f;
+    const float ctrl_w = inner_w - 86.0f;
+    const float arrow_w = 34.0f;
+    if (draw_chip({ctrl_x, cy, arrow_w, row_h}, "<", false)) {
+      cur = (cur + count - 1) % count;
+    }
+    const UiRect mid_r{ctrl_x + arrow_w + 4.0f, cy, ctrl_w - 2.0f * arrow_w - 8.0f, row_h};
+    ui.rect(mid_r, ui.theme().panel_border, 0.85f);
+    ui.rect({mid_r.x + 1.0f, mid_r.y + 1.0f, mid_r.w - 2.0f, mid_r.h - 2.0f},
+            glm::vec3(0.05f), 0.96f);
+    ui.text_centered(val, mid_r, 12.0f, ui.theme().text_primary);
+    if (draw_chip({ctrl_x + ctrl_w - arrow_w, cy, arrow_w, row_h}, ">", false)) {
+      cur = (cur + 1) % count;
+    }
+    cy += row_h + 7.0f;
+  };
+
+  int head_i = static_cast<int>(custom_character_.headgear);
+  draw_cycle_row("HEAD", character_headgear_label(custom_character_.headgear),
+                 head_i, static_cast<int>(CharacterHeadgear::Count));
+  custom_character_.headgear = static_cast<CharacterHeadgear>(head_i);
+
+  int back_i = static_cast<int>(custom_character_.back_item);
+  draw_cycle_row("BACK", character_back_item_label(custom_character_.back_item),
+                 back_i, static_cast<int>(CharacterBackItem::Count));
+  custom_character_.back_item = static_cast<CharacterBackItem>(back_i);
+
+  int torso_i = static_cast<int>(custom_character_.torso_style);
+  draw_cycle_row("TORSO", character_torso_style_label(custom_character_.torso_style),
+                 torso_i, static_cast<int>(CharacterTorsoStyle::Count));
+  custom_character_.torso_style = static_cast<CharacterTorsoStyle>(torso_i);
+
+  int build_i = static_cast<int>(custom_character_.build);
+  draw_cycle_row("BUILD", character_build_label(custom_character_.build),
+                 build_i, static_cast<int>(CharacterBuild::Count));
+  custom_character_.build = static_cast<CharacterBuild>(build_i);
+
+  cy += 6.0f;
+
+  // 4. Quick Presets + Randomize
+  ui.text("4. PRESETS", inner_x, cy, 11.0f, ui.theme().text_muted);
+  cy += 18.0f;
+  const float p_gap = 5.0f;
+  const float p_w = (inner_w - 2.0f * p_gap) / 3.0f;
+  const float p_h = 28.0f;
+  for (int i = 0; i < 5; ++i) {
+    const int row = i / 3;
+    const int col = i % 3;
+    const CharacterPreset preset = static_cast<CharacterPreset>(i);
+    if (draw_chip({inner_x + static_cast<float>(col) * (p_w + p_gap),
+                   cy + static_cast<float>(row) * (p_h + p_gap), p_w, p_h},
+                  character_preset_label(preset), false)) {
+      custom_character_ = character_design_preset(preset);
+    }
+  }
+  if (draw_chip({inner_x + 2.0f * (p_w + p_gap), cy + (p_h + p_gap), p_w, p_h},
+                "RANDOM", false)) {
+    custom_character_ = randomize_character_design(++editor_random_seed_ * 2654435761u);
+  }
+
+  // Save & Play CTA pinned at bottom of panel
+  const float cta_h = 44.0f;
+  const UiRect save_rect{inner_x, py + panel_h - cta_h - 14.0f, inner_w, cta_h};
+  if (draw_chip(save_rect, "SAVE & PLAY", true, true)) {
+    close_character_editor_and_save();
+  }
+}
+
 const RenderStats &Engine::stats() const { return render_stats; }
 
 void Engine::set_session_state(const EngineSessionState &state) {
@@ -3720,24 +4008,42 @@ void Engine::refresh_overlay_text() {
       ui.text_centered(label, label_rect, 15.0f,
                        glm::vec3(0.72f) * (alpha * ring_a));
     } else if (title_state_ == TitleCardState::Ready) {
-      const float btn_w = std::min(220.0f, std::max(160.0f, w * 0.18f));
+      const float btn_w = std::min(200.0f, std::max(145.0f, w * 0.16f));
+      const float btn_gap = 14.0f;
       const float btn_h = 46.0f;
-      const UiRect play_rect{cx - btn_w * 0.5f, lower_cy - btn_h * 0.5f, btn_w, btn_h};
+      const float total_w = btn_w * 2.0f + btn_gap;
+      const UiRect play_rect{cx - total_w * 0.5f, lower_cy - btn_h * 0.5f, btn_w, btn_h};
+      const UiRect char_rect{play_rect.x + btn_w + btn_gap, lower_cy - btn_h * 0.5f, btn_w, btn_h};
+
       const bool play_hovered = ui.hovered(play_rect);
-      const glm::vec3 border_col = play_hovered ? glm::vec3(1.0f) : glm::vec3(0.68f);
-      const glm::vec3 fill_col = play_hovered ? glm::vec3(0.16f) : glm::vec3(0.05f);
-      ui.rect(play_rect, border_col, 0.96f * alpha);
+      ui.rect(play_rect, play_hovered ? glm::vec3(1.0f) : glm::vec3(0.86f), 0.96f * alpha);
       ui.rect({play_rect.x + 1.5f, play_rect.y + 1.5f,
                play_rect.w - 3.0f, play_rect.h - 3.0f},
-              fill_col, 0.96f * alpha);
-      ui.text_centered("PLAY", play_rect, 17.0f, glm::vec3(0.96f) * alpha);
+              play_hovered ? glm::vec3(0.20f) : glm::vec3(0.08f), 0.96f * alpha);
+      ui.text_centered("PLAY", play_rect, 16.0f, glm::vec3(0.98f) * alpha);
       if (play_hovered && ui.clicked()) {
         title_play_clicked_ = true;
       }
+
+      const bool char_hovered = ui.hovered(char_rect);
+      ui.rect(char_rect, char_hovered ? glm::vec3(0.95f) : glm::vec3(0.42f), 0.96f * alpha);
+      ui.rect({char_rect.x + 1.5f, char_rect.y + 1.5f,
+               char_rect.w - 3.0f, char_rect.h - 3.0f},
+              char_hovered ? glm::vec3(0.14f) : glm::vec3(0.03f), 0.96f * alpha);
+      ui.text_centered("CHARACTER", char_rect, 15.0f, glm::vec3(0.86f) * alpha);
+      if (char_hovered && ui.clicked()) {
+        title_character_clicked_ = true;
+      }
+
       const UiRect hint_rect{cx - 220.0f, lower_cy + btn_h * 0.5f + 22.0f, 440.0f, 18.0f};
       ui.text_centered("ENTER / SPACE / CLICK TO PLAY", hint_rect, 13.0f,
                        glm::vec3(0.55f) * alpha);
     }
+    return;
+  }
+
+  if (character_editor_open_) {
+    draw_character_editor_ui(ui);
     return;
   }
 
